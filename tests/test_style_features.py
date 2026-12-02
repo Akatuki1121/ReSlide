@@ -99,13 +99,12 @@ class StyleFeatureTests(unittest.TestCase):
         sppr = elem.shape._element.find("p:spPr", reslide.NS)
         sppr.append(parse_xml("<a:effectLst %s><a:outerShdw blurRad='1000'/><a:innerShdw blurRad='500'/><a:glow rad='1000'/></a:effectLst>" % nsdecls("a")))
         sppr.append(parse_xml("<a:solidFill %s><a:srgbClr val='AABBCC'><a:alpha val='50000'/></a:srgbClr></a:solidFill>" % nsdecls("a")))
-        changes = []
-        reslide._style_apply_shape_effects(elem, 1, lambda *args: changes.append(args))
+        changes = reslide.apply_fixes([[elem]], CFG, prs.slide_width, prs.slide_height)
         self.assertIsNone(sppr.find("a:effectLst", reslide.NS))
         self.assertIsNone(sppr.find("a:solidFill/a:srgbClr/a:alpha", reslide.NS))
-        self.assertTrue(any(c[1] == "効果" for c in changes))
-        self.assertFalse(any(c[1] == "見た目" for c in changes))
-        self.assertTrue(any(c[1] == "塗り" for c in changes) is False)
+        self.assertTrue(any(c["type"] == "効果" for c in changes))
+        self.assertFalse(any(c["type"] == "見た目" for c in changes))
+        self.assertFalse(any(c["type"] == "塗り" for c in changes))
         self.assertIsNone(sppr.find(".//a:innerShdw", reslide.NS))
 
     def test_5_bold_ratio_uses_defRPr_and_threshold(self):
