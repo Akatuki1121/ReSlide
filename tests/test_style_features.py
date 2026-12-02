@@ -134,7 +134,10 @@ class StyleFeatureTests(unittest.TestCase):
                                          reslide.slide_backgrounds(prs))
         self.assertTrue(any(f["type"] == "小さい文字" for fs in findings.values() for f in fs))
         reslide.apply_fixes(slides, CFG, prs.slide_width, prs.slide_height)
-        self.assertTrue(all(reslide._min_size(u) > 10 for e in slides[0] for u in e.units if u.text.strip()))
+        sizes = [int(run_el.find("a:rPr", reslide.NS).get("sz")) / 100
+                 for e in slides[0] for u in e.units for p in u.paragraphs
+                 for run_el, _text in p["run_els"]]
+        self.assertTrue(sizes and all(size > 10 for size in sizes))
 
 
 if __name__ == "__main__":
