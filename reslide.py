@@ -1928,11 +1928,12 @@ def build_changes_report(path, out_name, changes, structure_results=None):
     L.append("- 出力ファイル: %s" % out_name)
     n_size = sum(1 for c in changes if c["type"] == "サイズ")
     n_move = sum(1 for c in changes if c["type"].startswith("移動"))
+    n_style = sum(1 for c in changes if c["type"] in ("間隔", "行間", "見た目"))
     n_fail = sum(1 for c in changes if c["type"] == "未解消")
     n_split = sum(1 for c in changes if c["type"] == "分割")
     L.append(
-        "- 変更の合計: %d件（サイズ %d件 / 移動 %d件 / 解消できなかった %d件）"
-        % (len(changes), n_size, n_move, n_fail)
+        "- 変更の合計: %d件（サイズ %d件 / 移動 %d件 / 見た目 %d件 / 解消できなかった %d件）"
+        % (len(changes), n_size, n_move, n_style, n_fail)
     )
     if n_split:
         L.append("- うちページ分割: %d件" % n_split)
