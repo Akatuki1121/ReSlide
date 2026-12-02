@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pptx import Presentation
 from pptx.util import Pt
+from pptx.dml.color import RGBColor
 from pptx.oxml import parse_xml
 from pptx.oxml.ns import nsdecls
 
@@ -105,7 +106,7 @@ class StyleFeatureTests(unittest.TestCase):
         self.assertTrue(any(c[1] == "効果" for c in changes))
         self.assertFalse(any(c[1] == "見た目" for c in changes))
         self.assertTrue(any(c[1] == "塗り" for c in changes) is False)
-        self.assertFalse(sppr.xpath(".//a:innerShdw", namespaces=reslide.NS))
+        self.assertIsNone(sppr.find(".//a:innerShdw", reslide.NS))
 
     def test_5_bold_ratio_uses_defRPr_and_threshold(self):
         prs, slide = self.make_presentation()
@@ -177,7 +178,7 @@ class StyleFeatureTests(unittest.TestCase):
             slide = prs.slides.add_slide(prs.slide_layouts[6])
             elem = add_text_elem(prs, slide, "color%d" % i, 10, 10, text="色")
             elem.shape.fill.solid()
-            elem.shape.fill.fore_color.rgb = (i * 20, 0, 0)
+            elem.shape.fill.fore_color.rgb = RGBColor(i * 20, 0, 0)
             slides.append([elem])
         findings = reslide.judge_style(slides, CFG, reslide.Resolver(prs))
         color_findings = [f for f in findings if f["type"] == "塗り色の数"]
