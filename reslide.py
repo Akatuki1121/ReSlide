@@ -1395,7 +1395,7 @@ def _style_gap_mode(candidates, tolerance):
     values = sorted(gap for _a, _b, gap in candidates)
     clusters = []
     for value in values:
-        if not clusters or value - clusters[-1][0] > tolerance:
+        if not clusters or value - clusters[-1][-1] > tolerance:
             clusters.append([value])
         else:
             clusters[-1].append(value)
@@ -1485,11 +1485,11 @@ def _style_apply_shape_effects(e, sno, record):
         if grad.getparent() is not None:
             grad.getparent().replace(grad, solid)
             changed.append("グラデーションを開始色の単色に変更")
+    for effect in list(root.iter()):
+        if effect.tag in (A + "outerShdw", A + "glow") and effect.getparent() is not None:
+            effect.getparent().remove(effect)
+            changed.append("影・光彩を削除")
     for effect_list in list(root.iter(A + "effectLst")):
-        for effect in list(effect_list):
-            if effect.tag in (A + "outerShdw", A + "glow"):
-                effect_list.remove(effect)
-                changed.append("影・光彩を削除")
         if len(effect_list) == 0 and effect_list.getparent() is not None:
             effect_list.getparent().remove(effect_list)
     for solid in list(root.iter(A + "solidFill")):
@@ -1535,10 +1535,19 @@ def judge_style(slides, cfg, resolver):
                             colors.add((int(rgb[0]), int(rgb[1]), int(rgb[2])))
                 except Exception:
                     pass
-                if e.has_text and e.kind not in ("線・コネクタ", "グループ"):
+                if e.has_text and e.kind not in ("線・コネクタ", "グループ") and _fill_state(e)[0] != "none":
                     tol = max(cfg.get("style_gap_tolerance_mm", 1.0), 0.1)
                     key = (str(e.shape.shape_type), round(mm(e.w) / tol), round(mm(e.h) / tol))
                     card_groups.setdefault(key, []).append(e)
+                if e.kind == "表":
+                    try:
+                        for row in e.shape.table.rows:
+                            for cell in row.cells:
+                                state, rgb = _fill_format_state(cell.fill)
+                                if state == "rgb":
+                                    colors.add(rgb)
+                    except Exception:
+                        pass
                 if e.kind == "グラフ":
                     try:
                         n_series = len(e.shape.chart.series)
@@ -1736,10 +1745,6 @@ def apply_fixes(slides, cfg, slide_w, slide_h):
             }
         )
 
-    apply_style_fixes(
-        slides, cfg, slide_w, slide_h,
-        lambda sno, typ, e, label, detail: rec(sno, typ, e, label, detail),
-    )
     floors = {"body": cfg["body_min_pt"], "label": cfg.get("label_min_pt", 18)}
     margin = cfg.get("heading_margin_pt", 2)
     for sno, elems in enumerate(slides, 1):
@@ -1901,6 +1906,10 @@ def apply_fixes(slides, cfg, slide_w, slide_h):
                     "",
                     "%s の重なりを、スライド内に収まる範囲では解消できなかった" % pair,
                 )
+    apply_style_fixes(
+        slides, cfg, slide_w, slide_h,
+        lambda sno, typ, e, label, detail: rec(sno, typ, e, label, detail),
+    )
     return changes
 
 
