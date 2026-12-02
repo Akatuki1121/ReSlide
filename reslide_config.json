@@ -52,5 +52,6 @@
   "style_gap_tolerance_mm": 1,
   "style_bold_ratio_max": 0.2,
   "style_fill_colors_max": 10,
-  "style_card_group_min": 3
+  "style_card_group_min": 3,
+  "style_english_max_chars": 20
 }

@@ -1472,7 +1472,8 @@ def _style_apply_line_spacing(slides, record):
 def _style_apply_shape_effects(e, sno, record):
     if e.shape is None:
         return
-    root, changed = e.shape._element, []
+    root = e.shape._element
+    fill_changes, effect_changes = [], []
     for grad in list(root.iter(A + "gradFill")):
         gs_list = grad.find("a:gsLst", NS)
         stops = list(gs_list) if gs_list is not None else []
@@ -1484,11 +1485,11 @@ def _style_apply_shape_effects(e, sno, record):
         solid.append(copy.deepcopy(first_color))
         if grad.getparent() is not None:
             grad.getparent().replace(grad, solid)
-            changed.append("グラデーションを開始色の単色に変更")
+            fill_changes.append("グラデーションを開始色の単色に変更")
     for effect in list(root.iter()):
-        if effect.tag in (A + "outerShdw", A + "glow") and effect.getparent() is not None:
+        if effect.tag in (A + "outerShdw", A + "innerShdw", A + "glow") and effect.getparent() is not None:
             effect.getparent().remove(effect)
-            changed.append("影・光彩を削除")
+            effect_changes.append("影・光彩を削除")
     for effect_list in list(root.iter(A + "effectLst")):
         if len(effect_list) == 0 and effect_list.getparent() is not None:
             effect_list.getparent().remove(effect_list)
@@ -1502,9 +1503,11 @@ def _style_apply_shape_effects(e, sno, record):
             for transform in list(color):
                 if transform.tag.rsplit("}", 1)[-1].startswith("alpha"):
                     color.remove(transform)
-                    changed.append("塗りの透明度を不透明化")
-    if changed:
-        record(sno, "見た目", e, "", "、".join(dict.fromkeys(changed)))
+                    effect_changes.append("塗りの透明度を不透明化")
+    if fill_changes:
+        record(sno, "塗り", e, "", "、".join(dict.fromkeys(fill_changes)))
+    if effect_changes:
+        record(sno, "効果", e, "", "、".join(dict.fromkeys(effect_changes)))
 
 
 def apply_style_fixes(slides, cfg, slide_w, slide_h, record):
@@ -1518,13 +1521,16 @@ def apply_style_fixes(slides, cfg, slide_w, slide_h, record):
 
 
 def judge_style(slides, cfg, resolver):
-    """「見た目の決まり方」の診断。基準を超えた項目だけ返す。"""
-    findings = []
-    emoji_re = re.compile("[\U0001F000-\U0001FAFF\U00002600-\U000027BF]")
-    english_re = re.compile(r"^[A-Za-z][A-Za-z0-9\s.,!?;:'()&/+-]*$")
+    """「見た目の決まり方」の診断。資料全体の指標とスライド別の指標を分けて返す。"""
+    global_findings, slide_findings = [], []
+    emoji_re = re.compile("[\\U0001F000-\\U0001FAFF\\U00002600-\\U000027BF]")
+    english_re = re.compile(r"^[A-Za-z][A-Za-z0-9\\s.,!?;:'()&/+-]*$")
+    total_chars = total_bold_chars = 0
+    all_colors, card_groups_by_slide = set(), []
+
     for sno, elems in enumerate(slides, 1):
-        chars = bold_chars = 0
-        colors, card_groups = set(), {}
+        findings = []
+        card_groups = {}
         for e in elems:
             if e.shape is not None:
                 try:
@@ -1532,20 +1538,21 @@ def judge_style(slides, cfg, resolver):
                         fc = e.shape.fill.fore_color
                         if fc.type == MSO_COLOR_TYPE.RGB:
                             rgb = fc.rgb
-                            colors.add((int(rgb[0]), int(rgb[1]), int(rgb[2])))
+                            all_colors.add((int(rgb[0]), int(rgb[1]), int(rgb[2])))
                 except Exception:
                     pass
                 if e.has_text and e.kind not in ("線・コネクタ", "グループ") and _fill_state(e)[0] != "none":
-                    tol = max(cfg.get("style_gap_tolerance_mm", 1.0), 0.1)
-                    key = (str(e.shape.shape_type), round(mm(e.w) / tol), round(mm(e.h) / tol))
-                    card_groups.setdefault(key, []).append(e)
+                    geom = e.shape._element.find("p:spPr/a:prstGeom", NS)
+                    if geom is not None:
+                        key = (geom.get("prst"), round(mm(e.w) / 2), round(mm(e.h) / 2))
+                        card_groups.setdefault(key, []).append(e)
                 if e.kind == "表":
                     try:
                         for row in e.shape.table.rows:
                             for cell in row.cells:
                                 state, rgb = _fill_format_state(cell.fill)
                                 if state == "rgb":
-                                    colors.add(rgb)
+                                    all_colors.add(rgb)
                     except Exception:
                         pass
                 if e.kind == "グラフ":
@@ -1559,32 +1566,33 @@ def judge_style(slides, cfg, resolver):
                 text_value = unit.text.strip()
                 for p in unit.paragraphs:
                     for (n, _size, _src), (run_el, run_text) in zip(p["runs"], p["run_els"]):
-                        chars += n
+                        total_chars += n
                         if _style_effective_bold(resolver, e.shape, run_el):
-                            bold_chars += n
+                            total_bold_chars += n
                         if emoji_re.search(run_text):
                             findings.append({"slide": sno, "type": "絵文字",
-                                             "detail": "「%s」: 絵文字を含む" % run_text[:24].replace("\n", " ")})
-                if text_value and len(text_value) <= cfg.get("label_max_chars", 30) and english_re.fullmatch(text_value):
+                                             "detail": "「%s」: 絵文字を含む" % run_text[:24].replace("\\n", " ")})
+                if text_value and len(text_value) <= cfg.get("style_english_max_chars", 20) and english_re.fullmatch(text_value):
                     findings.append({"slide": sno, "type": "短い英字のみの要素",
                                      "detail": "「%s」" % text_value[:30]})
-        ratio = bold_chars / chars if chars else 0.0
-        if ratio > cfg.get("style_bold_ratio_max", 0.20):
-            findings.append({"slide": sno, "type": "太字の割合",
-                             "detail": "太字 %d/%d文字（%.1f%%、基準 %.1f%%超）" % (
-                                 bold_chars, chars, ratio * 100,
-                                 cfg.get("style_bold_ratio_max", 0.20) * 100)})
-        if len(colors) > cfg.get("style_fill_colors_max", 10):
-            findings.append({"slide": sno, "type": "塗り色の数",
-                             "detail": "%d色（基準 %d色超）" % (
-                                 len(colors), cfg.get("style_fill_colors_max", 10))})
         for group in card_groups.values():
             if len(group) >= cfg.get("style_card_group_min", 3):
                 names = "、".join(e.name for e in group[:8])
                 findings.append({"slide": sno, "type": "同形カード",
                                  "detail": "%d個（%s）" % (len(group), names)})
-    return findings
+        slide_findings.extend(findings)
 
+    ratio = total_bold_chars / total_chars if total_chars else 0.0
+    if ratio > cfg.get("style_bold_ratio_max", 0.20):
+        global_findings.append({"slide": None, "type": "太字の割合",
+                                "detail": "太字 %d/%d文字（%.1f%%、基準 %.1f%%超）" % (
+                                    total_bold_chars, total_chars, ratio * 100,
+                                    cfg.get("style_bold_ratio_max", 0.20) * 100)})
+    if len(all_colors) > cfg.get("style_fill_colors_max", 10):
+        global_findings.append({"slide": None, "type": "塗り色の数",
+                                "detail": "%d色（基準 %d色超）" % (
+                                    len(all_colors), cfg.get("style_fill_colors_max", 10))})
+    return global_findings + slide_findings
 
 # ---------------------------------------------------------------- 自動調整（フェーズ2）
 PT_TO_MM = 0.3528
@@ -1928,12 +1936,15 @@ def build_changes_report(path, out_name, changes, structure_results=None):
     L.append("- 出力ファイル: %s" % out_name)
     n_size = sum(1 for c in changes if c["type"] == "サイズ")
     n_move = sum(1 for c in changes if c["type"].startswith("移動"))
-    n_style = sum(1 for c in changes if c["type"] in ("間隔", "行間", "見た目"))
+    n_gap = sum(1 for c in changes if c["type"] == "間隔")
+    n_line = sum(1 for c in changes if c["type"] == "行間")
+    n_fill = sum(1 for c in changes if c["type"] == "塗り")
+    n_effect = sum(1 for c in changes if c["type"] == "効果")
     n_fail = sum(1 for c in changes if c["type"] == "未解消")
     n_split = sum(1 for c in changes if c["type"] == "分割")
     L.append(
-        "- 変更の合計: %d件（サイズ %d件 / 移動 %d件 / 見た目 %d件 / 解消できなかった %d件）"
-        % (len(changes), n_size, n_move, n_style, n_fail)
+        "- 変更の合計: %d件（サイズ %d件 / 移動 %d件 / 間隔 %d件 / 行間 %d件 / 塗り %d件 / 効果 %d件 / 解消できなかった %d件）"
+        % (len(changes), n_size, n_move, n_gap, n_line, n_fill, n_effect, n_fail)
     )
     if n_split:
         L.append("- うちページ分割: %d件" % n_split)
@@ -3671,7 +3682,10 @@ def build_report(
         L.append("## 見た目の決まり方")
         L.append("")
         for f in style_findings:
-            L.append("- スライド%d [%s] %s" % (f["slide"], f["type"], f["detail"]))
+            if f.get("slide") is None:
+                L.append("- [%s] %s" % (f["type"], f["detail"]))
+            else:
+                L.append("- スライド%d [%s] %s" % (f["slide"], f["type"], f["detail"]))
     return "\n".join(L) + "\n"
 
 

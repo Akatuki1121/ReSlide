@@ -82,6 +82,7 @@ class StyleFeatureTests(unittest.TestCase):
         changes = []
         reslide._style_apply_shape_effects(elem, 1, lambda *args: changes.append(args))
         self.assertEqual(sppr.find("a:solidFill/a:srgbClr", reslide.NS).get("val"), "336699")
+        self.assertTrue(any(c[1] == "塗り" for c in changes))
 
         theme_elem = add_text_elem(prs, slide, "theme-gradient", 30, 10)
         theme_sppr = theme_elem.shape._element.find("p:spPr", reslide.NS)
@@ -95,13 +96,16 @@ class StyleFeatureTests(unittest.TestCase):
         prs, slide = self.make_presentation()
         elem = add_text_elem(prs, slide, "effects", 10, 10)
         sppr = elem.shape._element.find("p:spPr", reslide.NS)
-        sppr.append(parse_xml("<a:effectLst %s><a:outerShdw blurRad='1000'/><a:glow rad='1000'/></a:effectLst>" % nsdecls("a")))
+        sppr.append(parse_xml("<a:effectLst %s><a:outerShdw blurRad='1000'/><a:innerShdw blurRad='500'/><a:glow rad='1000'/></a:effectLst>" % nsdecls("a")))
         sppr.append(parse_xml("<a:solidFill %s><a:srgbClr val='AABBCC'><a:alpha val='50000'/></a:srgbClr></a:solidFill>" % nsdecls("a")))
         changes = []
         reslide._style_apply_shape_effects(elem, 1, lambda *args: changes.append(args))
         self.assertIsNone(sppr.find("a:effectLst", reslide.NS))
         self.assertIsNone(sppr.find("a:solidFill/a:srgbClr/a:alpha", reslide.NS))
-        self.assertTrue(any(c[1] == "見た目" for c in changes))
+        self.assertTrue(any(c[1] == "効果" for c in changes))
+        self.assertFalse(any(c[1] == "見た目" for c in changes))
+        self.assertTrue(any(c[1] == "塗り" for c in changes) is False)
+        self.assertFalse(sppr.xpath(".//a:innerShdw", namespaces=reslide.NS))
 
     def test_5_bold_ratio_uses_defRPr_and_threshold(self):
         prs, slide = self.make_presentation()
@@ -138,6 +142,64 @@ class StyleFeatureTests(unittest.TestCase):
                  for e in slides[0] for u in e.units for p in u.paragraphs
                  for run_el, _text in p["run_els"]]
         self.assertTrue(sizes and all(size > 10 for size in sizes))
+
+    def test_7_bold_ratio_is_aggregated_across_slides(self):
+        prs = Presentation()
+        slides = []
+        title_slide = prs.slides.add_slide(prs.slide_layouts[6])
+        title = add_text_elem(prs, title_slide, "title", 10, 10, text="ABCDE")
+        title.shape.text_frame.paragraphs[0].runs[0].font.bold = True
+        slides.append([title])
+        body_slide = prs.slides.add_slide(prs.slide_layouts[6])
+        body = add_text_elem(prs, body_slide, "body", 10, 10, text="N" * 100)
+        slides.append([body])
+        findings = reslide.judge_style(slides, CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] == "太字の割合" for f in findings))
+
+        prs2 = Presentation()
+        slides2 = []
+        bold_slide = prs2.slides.add_slide(prs2.slide_layouts[6])
+        bold = add_text_elem(prs2, bold_slide, "bold", 10, 10, text="B" * 30)
+        bold.shape.text_frame.paragraphs[0].runs[0].font.bold = True
+        slides2.append([bold])
+        normal_slide = prs2.slides.add_slide(prs2.slide_layouts[6])
+        normal = add_text_elem(prs2, normal_slide, "normal", 10, 10, text="N" * 70)
+        slides2.append([normal])
+        findings2 = reslide.judge_style(slides2, CFG, reslide.Resolver(prs2))
+        bold_findings = [f for f in findings2 if f["type"] == "太字の割合"]
+        self.assertEqual(len(bold_findings), 1)
+        self.assertIsNone(bold_findings[0]["slide"])
+
+    def test_8_fill_colors_are_aggregated_across_slides(self):
+        prs = Presentation()
+        slides = []
+        for i in range(11):
+            slide = prs.slides.add_slide(prs.slide_layouts[6])
+            elem = add_text_elem(prs, slide, "color%d" % i, 10, 10, text="色")
+            elem.shape.fill.solid()
+            elem.shape.fill.fore_color.rgb = (i * 20, 0, 0)
+            slides.append([elem])
+        findings = reslide.judge_style(slides, CFG, reslide.Resolver(prs))
+        color_findings = [f for f in findings if f["type"] == "塗り色の数"]
+        self.assertEqual(len(color_findings), 1)
+        self.assertIsNone(color_findings[0]["slide"])
+
+    def test_9_changes_report_separates_fill_and_effect(self):
+        prs, slide = self.make_presentation()
+        elem = add_text_elem(prs, slide, "gradient-and-effect", 10, 10)
+        sppr = elem.shape._element.find("p:spPr", reslide.NS)
+        sppr.append(parse_xml("<a:gradFill %s><a:gsLst><a:gs pos='0'><a:srgbClr val='336699'/></a:gs></a:gsLst></a:gradFill>" % nsdecls("a")))
+        sppr.append(parse_xml("<a:effectLst %s><a:innerShdw blurRad='500'/></a:effectLst>" % nsdecls("a")))
+        changes = []
+        reslide._style_apply_shape_effects(elem, 1, lambda *args: changes.append({
+            "slide": args[0], "type": args[1], "elem": args[2].kind,
+            "label": args[3], "head": args[2].name, "detail": args[4]
+        }))
+        report = reslide.build_changes_report("sample.pptx", "sample_reslide.pptx", changes)
+        self.assertIn("[塗り]", report)
+        self.assertIn("[効果]", report)
+        self.assertIn("塗り 1件", report)
+        self.assertIn("効果 1件", report)
 
 
 if __name__ == "__main__":
