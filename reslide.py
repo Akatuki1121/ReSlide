@@ -1311,6 +1311,289 @@ def _structure_footnotes(elems, cfg, slide_h):
     return out
 
 
+
+# ---------------------------------------------------------------- 見た目の決まり方
+def _style_attr_bool(el, name):
+    if el is None or el.get(name) is None:
+        return None
+    return el.get(name).lower() in ("1", "true", "on")
+
+
+def _style_effective_bold(resolver, shape, run_el):
+    """run → 段落 defRPr → 枠/レイアウト/マスター/既定値の順で太字を解決する。"""
+    value = _style_attr_bool(run_el.find("a:rPr", NS), "b")
+    if value is not None:
+        return value
+    p_el = run_el.getparent()
+    ppr = p_el.find("a:pPr", NS) if p_el is not None else None
+    value = _style_attr_bool(ppr.find("a:defRPr", NS) if ppr is not None else None, "b")
+    if value is not None:
+        return value
+    lvl = int(ppr.get("lvl", 0)) if ppr is not None else 0
+    lst = shape._element.find("p:txBody/a:lstStyle", NS) if shape is not None else None
+    value = _style_attr_bool(_lvl_defrpr(lst, lvl), "b")
+    if value is not None:
+        return value
+    try:
+        llst, mlst = resolver._layout_lst(shape)
+    except Exception:
+        llst, mlst = None, None
+    for style in (llst, mlst):
+        value = _style_attr_bool(_lvl_defrpr(style, lvl), "b")
+        if value is not None:
+            return value
+    try:
+        master = shape.part.slide.slide_layout.slide_master
+        tx = master._element.find("p:txStyles", NS)
+        style = tx.find(
+            {"title": "p:titleStyle", "body": "p:bodyStyle", "other": "p:otherStyle"}[
+                resolver._ph_kind(shape)
+            ], NS
+        )
+        value = _style_attr_bool(_lvl_defrpr(style, lvl), "b")
+        if value is not None:
+            return value
+    except Exception:
+        pass
+    return _style_attr_bool(_lvl_defrpr(resolver.default_style, lvl), "b") or False
+
+
+def _style_gap_candidates(elems, axis):
+    eligible = [e for e in elems if e.shape is not None and e.has_text
+                and e.kind not in ("線・コネクタ", "グループ")]
+    out = []
+    for a in eligible:
+        for b in eligible:
+            if a is b:
+                continue
+            if axis == "横":
+                gap = b.x - (a.x + a.w)
+                overlap = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+                denom = min(a.h, b.h) or 1
+                between = lambda c: (
+                    c is not a and c is not b and c.x >= a.x + a.w - 1
+                    and c.x + c.w <= b.x + 1
+                    and min(a.y + a.h, c.y + c.h) - max(a.y, c.y) > 0
+                )
+            else:
+                gap = b.y - (a.y + a.h)
+                overlap = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+                denom = min(a.w, b.w) or 1
+                between = lambda c: (
+                    c is not a and c is not b and c.y >= a.y + a.h - 1
+                    and c.y + c.h <= b.y + 1
+                    and min(a.x + a.w, c.x + c.w) - max(a.x, c.x) > 0
+                )
+            if gap <= 0 or overlap / denom < 0.5 or any(between(c) for c in eligible):
+                continue
+            out.append((a, b, gap))
+    unique = {(id(a), id(b)): (a, b, gap) for a, b, gap in out}
+    return list(unique.values())
+
+
+def _style_gap_mode(candidates, tolerance):
+    values = sorted(gap for _a, _b, gap in candidates)
+    clusters = []
+    for value in values:
+        if not clusters or value - clusters[-1][-1] > tolerance:
+            clusters.append([value])
+        else:
+            clusters[-1].append(value)
+    if not clusters:
+        return None
+    best = max(map(len, clusters))
+    winners = [c for c in clusters if len(c) == best]
+    if best < 2 or len(winners) != 1:
+        return None
+    return sum(winners[0]) / len(winners[0])
+
+
+def _style_boxes_overlap(x, y, w, h, other):
+    return (min(x + w, other.x + other.w) > max(x, other.x)
+            and min(y + h, other.y + other.h) > max(y, other.y))
+
+
+def _style_apply_gaps(elems, sno, axis, cfg, slide_w, slide_h, record):
+    tolerance = cfg.get("style_gap_tolerance_mm", 1.0) * EMU_PER_MM
+    candidates = _style_gap_candidates(elems, axis)
+    target = _style_gap_mode(candidates, tolerance)
+    if target is None:
+        return
+    candidates.sort(key=lambda p: (p[0].y, p[0].x, p[1].y, p[1].x))
+    moved = set()
+    for a, b, old_gap in candidates:
+        if id(b) in moved or abs(old_gap - target) <= tolerance:
+            continue
+        delta = target - old_gap
+        nx = b.x + delta if axis == "横" else b.x
+        ny = b.y + delta if axis == "縦" else b.y
+        if nx < 0 or ny < 0 or nx + b.w > slide_w or ny + b.h > slide_h:
+            record(sno, "未解消", b, "", "%s間隔 %.1fmm を最多値 %.1fmm に合わせるとスライド範囲を超えるため変更しなかった" % (axis, mm(old_gap), mm(target)))
+            continue
+        collision = any(other is not a and other is not b and other.shape is not None
+                        and _style_boxes_overlap(nx, ny, b.w, b.h, other) for other in elems)
+        if collision:
+            record(sno, "未解消", b, "", "%s間隔 %.1fmm を最多値 %.1fmm に合わせると他の要素と重なるため変更しなかった" % (axis, mm(old_gap), mm(target)))
+            continue
+        _move(b, delta if axis == "横" else 0.0, delta if axis == "縦" else 0.0)
+        moved.add(id(b))
+        record(sno, "間隔", b, "", "%s間隔 %.1fmm → %.1fmm（スライド内の最多値）" % (axis, mm(old_gap), mm(target)))
+
+
+def _style_apply_line_spacing(slides, record):
+    paragraphs, counts = [], {}
+    for sno, elems in enumerate(slides, 1):
+        for e in elems:
+            if e.shape is None:
+                continue
+            for ppr in e.shape._element.iter(A + "pPr"):
+                spc = ppr.find("a:lnSpc/a:spcPct", NS)
+                if spc is None or not spc.get("val"):
+                    continue
+                try:
+                    value = int(spc.get("val"))
+                except ValueError:
+                    continue
+                paragraphs.append((sno, e, spc, value))
+                counts[value] = counts.get(value, 0) + 1
+    if not counts:
+        return
+    most = max(counts.values())
+    modes = [v for v, n in counts.items() if n == most]
+    if len(modes) != 1 or modes[0] < 100000:
+        return
+    target = modes[0]
+    for sno, e, spc, value in paragraphs:
+        if value < 100000:
+            spc.set("val", str(target))
+            record(sno, "行間", e, "", "行間 %.1f%% → %.1f%%（資料全体の最多値）" % (value / 1000.0, target / 1000.0))
+
+
+def _style_apply_shape_effects(e, sno, record):
+    if e.shape is None:
+        return
+    root = e.shape._element
+    fill_changes, effect_changes = [], []
+    for grad in list(root.iter(A + "gradFill")):
+        gs_list = grad.find("a:gsLst", NS)
+        stops = list(gs_list) if gs_list is not None else []
+        first_color = next((c for c in stops[0] if c.tag == A + "srgbClr"), None) if stops else None
+        if first_color is None:
+            record(sno, "未解消", e, "", "グラデーションの開始色を sRGB で取得できないため変更しなかった")
+            continue
+        solid = etree.Element(A + "solidFill")
+        solid.append(copy.deepcopy(first_color))
+        if grad.getparent() is not None:
+            grad.getparent().replace(grad, solid)
+            fill_changes.append("グラデーションを開始色の単色に変更")
+    for effect in list(root.iter()):
+        if effect.tag in (A + "outerShdw", A + "innerShdw", A + "glow") and effect.getparent() is not None:
+            effect.getparent().remove(effect)
+            effect_changes.append("影・光彩を削除")
+    for effect_list in list(root.iter(A + "effectLst")):
+        if len(effect_list) == 0 and effect_list.getparent() is not None:
+            effect_list.getparent().remove(effect_list)
+    for solid in list(root.iter(A + "solidFill")):
+        owner = solid.getparent()
+        if owner is None or owner.tag.rsplit("}", 1)[-1] not in ("spPr", "tcPr", "bgPr"):
+            continue
+        for color in list(solid):
+            if color.tag not in (A + "srgbClr", A + "schemeClr", A + "sysClr", A + "prstClr"):
+                continue
+            for transform in list(color):
+                if transform.tag.rsplit("}", 1)[-1].startswith("alpha"):
+                    color.remove(transform)
+                    effect_changes.append("塗りの透明度を不透明化")
+    if fill_changes:
+        record(sno, "塗り", e, "", "、".join(dict.fromkeys(fill_changes)))
+    if effect_changes:
+        record(sno, "効果", e, "", "、".join(dict.fromkeys(effect_changes)))
+
+
+def apply_style_fixes(slides, cfg, slide_w, slide_h, record):
+    """間隔・行間・塗り・効果の自動修正。既存のサイズ/位置調整とは独立して行う。"""
+    _style_apply_line_spacing(slides, record)
+    for sno, elems in enumerate(slides, 1):
+        _style_apply_gaps(elems, sno, "横", cfg, slide_w, slide_h, record)
+        _style_apply_gaps(elems, sno, "縦", cfg, slide_w, slide_h, record)
+        for e in elems:
+            _style_apply_shape_effects(e, sno, record)
+
+
+def judge_style(slides, cfg, resolver):
+    """「見た目の決まり方」の診断。資料全体の指標とスライド別の指標を分けて返す。"""
+    global_findings, slide_findings = [], []
+    emoji_re = re.compile("[\\U0001F000-\\U0001FAFF\\U00002600-\\U000027BF]")
+    english_re = re.compile(r"^[A-Za-z][A-Za-z0-9\\s.,!?;:'()&/+-]*$")
+    total_chars = total_bold_chars = 0
+    all_colors, card_groups_by_slide = set(), []
+
+    for sno, elems in enumerate(slides, 1):
+        findings = []
+        card_groups = {}
+        for e in elems:
+            if e.shape is not None:
+                try:
+                    if e.shape.fill.type == MSO_FILL.SOLID:
+                        fc = e.shape.fill.fore_color
+                        if fc.type == MSO_COLOR_TYPE.RGB:
+                            rgb = fc.rgb
+                            all_colors.add((int(rgb[0]), int(rgb[1]), int(rgb[2])))
+                except Exception:
+                    pass
+                if e.has_text and e.kind not in ("線・コネクタ", "グループ") and _fill_state(e)[0] != "none":
+                    geom = e.shape._element.find("p:spPr/a:prstGeom", NS)
+                    if geom is not None:
+                        key = (geom.get("prst"), round(mm(e.w) / 2), round(mm(e.h) / 2))
+                        card_groups.setdefault(key, []).append(e)
+                if e.kind == "表":
+                    try:
+                        for row in e.shape.table.rows:
+                            for cell in row.cells:
+                                state, rgb = _fill_format_state(cell.fill)
+                                if state == "rgb":
+                                    all_colors.add(rgb)
+                    except Exception:
+                        pass
+                if e.kind == "グラフ":
+                    try:
+                        n_series = len(e.shape.chart.series)
+                    except Exception:
+                        n_series = 0
+                    findings.append({"slide": sno, "type": "グラフの系列数",
+                                     "detail": "「%s」: %d系列" % (e.name, n_series)})
+            for unit in e.units:
+                text_value = unit.text.strip()
+                for p in unit.paragraphs:
+                    for (n, _size, _src), (run_el, run_text) in zip(p["runs"], p["run_els"]):
+                        total_chars += n
+                        if _style_effective_bold(resolver, e.shape, run_el):
+                            total_bold_chars += n
+                        if emoji_re.search(run_text):
+                            findings.append({"slide": sno, "type": "絵文字",
+                                             "detail": "「%s」: 絵文字を含む" % run_text[:24].replace("\\n", " ")})
+                if text_value and len(text_value) <= cfg.get("style_english_max_chars", 20) and english_re.fullmatch(text_value):
+                    findings.append({"slide": sno, "type": "短い英字のみの要素",
+                                     "detail": "「%s」" % text_value[:30]})
+        for group in card_groups.values():
+            if len(group) >= cfg.get("style_card_group_min", 3):
+                names = "、".join(e.name for e in group[:8])
+                findings.append({"slide": sno, "type": "同形カード",
+                                 "detail": "%d個（%s）" % (len(group), names)})
+        slide_findings.extend(findings)
+
+    ratio = total_bold_chars / total_chars if total_chars else 0.0
+    if ratio > cfg.get("style_bold_ratio_max", 0.20):
+        global_findings.append({"slide": None, "type": "太字の割合",
+                                "detail": "太字 %d/%d文字（%.1f%%、基準 %.1f%%超）" % (
+                                    total_bold_chars, total_chars, ratio * 100,
+                                    cfg.get("style_bold_ratio_max", 0.20) * 100)})
+    if len(all_colors) > cfg.get("style_fill_colors_max", 10):
+        global_findings.append({"slide": None, "type": "塗り色の数",
+                                "detail": "%d色（基準 %d色超）" % (
+                                    len(all_colors), cfg.get("style_fill_colors_max", 10))})
+    return global_findings + slide_findings
+
 # ---------------------------------------------------------------- 自動調整（フェーズ2）
 PT_TO_MM = 0.3528
 LINE_HEIGHT = 1.2  # 行高はフォントサイズの1.2倍として推定
@@ -1631,6 +1914,10 @@ def apply_fixes(slides, cfg, slide_w, slide_h):
                     "",
                     "%s の重なりを、スライド内に収まる範囲では解消できなかった" % pair,
                 )
+    apply_style_fixes(
+        slides, cfg, slide_w, slide_h,
+        lambda sno, typ, e, label, detail: rec(sno, typ, e, label, detail),
+    )
     return changes
 
 
@@ -1649,11 +1936,15 @@ def build_changes_report(path, out_name, changes, structure_results=None):
     L.append("- 出力ファイル: %s" % out_name)
     n_size = sum(1 for c in changes if c["type"] == "サイズ")
     n_move = sum(1 for c in changes if c["type"].startswith("移動"))
+    n_gap = sum(1 for c in changes if c["type"] == "間隔")
+    n_line = sum(1 for c in changes if c["type"] == "行間")
+    n_fill = sum(1 for c in changes if c["type"] == "塗り")
+    n_effect = sum(1 for c in changes if c["type"] == "効果")
     n_fail = sum(1 for c in changes if c["type"] == "未解消")
     n_split = sum(1 for c in changes if c["type"] == "分割")
     L.append(
-        "- 変更の合計: %d件（サイズ %d件 / 移動 %d件 / 解消できなかった %d件）"
-        % (len(changes), n_size, n_move, n_fail)
+        "- 変更の合計: %d件（サイズ %d件 / 移動 %d件 / 間隔 %d件 / 行間 %d件 / 塗り %d件 / 効果 %d件 / 解消できなかった %d件）"
+        % (len(changes), n_size, n_move, n_gap, n_line, n_fill, n_effect, n_fail)
     )
     if n_split:
         L.append("- うちページ分割: %d件" % n_split)
@@ -3207,6 +3498,7 @@ def build_report(
     split_verdicts=None,
     reorder_candidates=None,
     structure_findings=None,
+    style_findings=None,
 ):
     L = []
     L.append("# ReSlide レポート: %s" % Path(path).name)
@@ -3385,6 +3677,15 @@ def build_report(
         L.append(
             "- 構成の指摘（見出しの繰り返し・改行の孤立・色の不揃い・長い注釈）は、形のパターンで見分けたもの。通常の自動調整（--fix）では直さず、--structure-apply で番号を指定したものだけを修正する。長い注釈は自動修正の対象外。改行の孤立は文字幅の近似による推定で、実際の折り返しとずれる場合がある。"
         )
+    if style_findings:
+        L.append("")
+        L.append("## 見た目の決まり方")
+        L.append("")
+        for f in style_findings:
+            if f.get("slide") is None:
+                L.append("- [%s] %s" % (f["type"], f["detail"]))
+            else:
+                L.append("- スライド%d [%s] %s" % (f["slide"], f["type"], f["detail"]))
     return "\n".join(L) + "\n"
 
 
@@ -3593,6 +3894,7 @@ def main(argv=None):
             structure_findings = judge_structure(
                 slides, cfg, prs.slide_width, prs.slide_height
             )
+        style_findings = judge_style(slides, cfg, resolver)
         report = build_report(
             src,
             prs,
@@ -3603,6 +3905,7 @@ def main(argv=None):
             verdicts,
             candidates,
             structure_findings,
+            style_findings,
         )
         out = (
             Path(args.out)
