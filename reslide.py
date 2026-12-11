@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -3152,21 +3153,114 @@ def download_update_asset(url, dest_dir=None, progress=None):
     folder.mkdir(parents=True, exist_ok=True)
     name = url.split("/")[-1].split("?")[0] or "ReSlide-update"
     dest = folder / name
+    if dest.is_file():
+        return dest
+
+    downloading = dest.with_name(dest.name + ".downloading")
     req = urllib.request.Request(url, headers={"User-Agent": UPDATE_USER_AGENT})
-    with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT_SEC) as res:
-        total = res.headers.get("Content-Length")
-        total = int(total) if total and total.isdigit() else None
-        done = 0
-        with open(dest, "wb") as f:
-            while True:
-                chunk = res.read(65536)
-                if not chunk:
-                    break
-                f.write(chunk)
-                done += len(chunk)
-                if progress is not None:
-                    progress(int(done * 100 / total) if total else None)
+    try:
+        with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT_SEC) as res:
+            total = res.headers.get("Content-Length")
+            total = int(total) if total and total.isdigit() else None
+            done = 0
+            with open(downloading, "wb") as f:
+                while True:
+                    chunk = res.read(65536)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    done += len(chunk)
+                    if progress is not None:
+                        progress(int(done * 100 / total) if total else None)
+        os.replace(str(downloading), str(dest))
+    except Exception:
+        try:
+            downloading.unlink()
+        except FileNotFoundError:
+            pass
+        raise
     return dest
+
+
+def _powershell_literal(value):
+    """PowerShell の単一引用符文字列として安全に埋め込む。"""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def build_msi_update_helper_command(msi_path, install_exe_path=None, system=None):
+    """Windows の MSI 更新を引き継ぐ、非表示 PowerShell プロセスのコマンドを作る。"""
+    target_system = sys.platform if system is None else system
+    if target_system != "win32":
+        return None
+
+    if install_exe_path is None:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if not local_app_data:
+            local_app_data = str(Path.home() / "AppData" / "Local")
+        install_exe_path = (
+            Path(local_app_data) / "Programs" / "ReSlide" / "ReSlide.exe"
+        )
+
+    script = "\n".join(
+        [
+            "$ErrorActionPreference = 'Stop'",
+            "Start-Sleep -Seconds 2",
+            "$msi = %s" % _powershell_literal(msi_path),
+            "$installExe = %s" % _powershell_literal(install_exe_path),
+            "$installed = $false",
+            "try {",
+            "    $arguments = '/i ' + [char]34 + $msi + [char]34 + ' /qn /norestart'",
+            "    $process = Start-Process -FilePath 'msiexec.exe' -ArgumentList $arguments -Wait -PassThru",
+            "    $installed = $process.ExitCode -in @(0, 3010)",
+            "} catch {",
+            "    $installed = $false",
+            "}",
+            "if (-not $installed) {",
+            "    try {",
+            "        $arguments = '/i ' + [char]34 + $msi + [char]34",
+            "        $process = Start-Process -FilePath 'msiexec.exe' -ArgumentList $arguments -Wait -PassThru",
+            "        $installed = $process.ExitCode -in @(0, 3010)",
+            "    } catch {",
+            "        $installed = $false",
+            "    }",
+            "}",
+            "if ($installed -and (Test-Path -LiteralPath $installExe)) {",
+            "    Start-Process -FilePath $installExe -ArgumentList '--gui'",
+            "}",
+        ]
+    )
+    return [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+    ]
+
+
+def start_msi_update_helper(msi_path):
+    """更新用 PowerShell を切り離して起動する。Windows 以外では何もしない。"""
+    command = build_msi_update_helper_command(msi_path)
+    if command is None:
+        return False
+
+    creation_flags = (
+        getattr(subprocess, "DETACHED_PROCESS", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    )
+    subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        creationflags=creation_flags,
+    )
+    return True
 
 
 def download_update_zip(url, dest_dir=None, progress=None):
@@ -3459,6 +3553,25 @@ def run_gui(src, prs, slides, cfg, resolver):
         else:
             messagebox.showinfo("更新のダウンロード", "保存先: %s" % folder)
 
+    def on_install_update(saved):
+        confirmed = messagebox.askyesno(
+            "今すぐ更新",
+            "ReSlide を終了して更新します。完了すると、新しい ReSlide が起動します。続けますか？",
+        )
+        if not confirmed:
+            return
+        try:
+            if not start_msi_update_helper(saved):
+                raise RuntimeError("Windows 以外では MSI の自動更新を実行できません")
+        except Exception as exc:
+            messagebox.showerror(
+                "更新の開始",
+                "更新を開始できませんでした。ダウンロードした MSI を保存先から実行してください。\\n%s"
+                % exc,
+            )
+            return
+        root.destroy()
+
     def on_download(info):
         download_button.configure(state="disabled", text="ダウンロード中… 0%")
 
@@ -3469,18 +3582,25 @@ def run_gui(src, prs, slides, cfg, resolver):
                 download_button.configure(text="ダウンロード中… %d%%" % pct)
 
         def on_done(saved):
-            download_button.configure(
-                state="normal",
-                text="保存先フォルダを開く",
-                command=lambda: open_saved_folder(saved.parent),
-            )
-            if info.get("download_kind") == "msi":
+            if info.get("download_kind") == "msi" and os.name == "nt":
+                download_button.configure(
+                    state="normal",
+                    text="今すぐ更新",
+                    command=lambda: on_install_update(saved),
+                )
                 show_result(
-                    "新しいバージョンの MSI を保存しました。実行すると上書きで更新されます: %s"
-                    % saved
+                    "更新ファイルをダウンロードしました。「今すぐ更新」を押すと、ReSlide を終了して更新します。"
                 )
             else:
-                show_result("新しいバージョンの zip を保存しました: %s" % saved)
+                download_button.configure(
+                    state="normal",
+                    text="保存先フォルダを開く",
+                    command=lambda: open_saved_folder(saved.parent),
+                )
+                show_result(
+                    "更新ファイルを保存しました。保存先フォルダから開いてください: %s"
+                    % saved
+                )
 
         def on_failed():
             download_button.configure(

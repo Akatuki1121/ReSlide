@@ -6,6 +6,7 @@ on:
       - "見た目の決まり方"
       - "MSI化"
       - "Mac対応"
+      - "更新の負担軽減"
   pull_request:
     branches:
       - main
