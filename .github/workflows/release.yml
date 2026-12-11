@@ -93,7 +93,7 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
       - name: Build app
-        run: pyinstaller --windowed --name ReSlide --add-data "reslide_config.json:." reslide.py
+        run: pyinstaller --windowed --argv-emulation --name ReSlide --add-data "reslide_config.json:." reslide.py
       - name: Smoke test app
         run: |
           test -x dist/ReSlide.app/Contents/MacOS/ReSlide
