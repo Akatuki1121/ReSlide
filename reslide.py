@@ -3034,14 +3034,17 @@ def should_auto_check(version=None):
 
 
 def pick_release_asset(assets):
-    """リリースの asset 一覧から、配布用 zip のダウンロード URL を選ぶ。
-
-    名前が「ReSlide-」で始まり「.zip」で終わるもの。無ければ None。
-    """
-    for a in assets or []:
-        name = a.get("name") or ""
-        if name.startswith("ReSlide-") and name.endswith(".zip"):
-            return a.get("browser_download_url")
+    """MSI を優先し、無ければ従来の zip を選ぶ。"""
+    candidates = [
+        (a.get("name") or "", a.get("browser_download_url"))
+        for a in assets or []
+    ]
+    for name, url in candidates:
+        if name.startswith("ReSlide-") and name.endswith(".msi") and url:
+            return {"url": url, "kind": "msi"}
+    for name, url in candidates:
+        if name.startswith("ReSlide-") and name.endswith(".zip") and url:
+            return {"url": url, "kind": "zip"}
     return None
 
 
@@ -3049,12 +3052,13 @@ def interpret_update_response(data, current_version):
     """GitHub API の応答（releases/latest の JSON）を、更新確認の結果に直す。
 
     ネットワークには触らない。結果は status（update_available / up_to_date /
-    failed）、latest_tag、zip_url、html_url、current を持つ dict。
+    failed）、latest_tag、download_url、download_kind、html_url、current を持つ dict。
     """
     result = {
         "status": "failed",
         "latest_tag": None,
-        "zip_url": None,
+        "download_url": None,
+        "download_kind": None,
         "html_url": UPDATE_RELEASES_URL,
         "current": current_version,
     }
@@ -3070,7 +3074,10 @@ def interpret_update_response(data, current_version):
         result["html_url"] = data["html_url"]
     if latest_key > current_key:
         result["status"] = "update_available"
-        result["zip_url"] = pick_release_asset(data.get("assets"))
+        asset = pick_release_asset(data.get("assets"))
+        if asset:
+            result["download_url"] = asset["url"]
+            result["download_kind"] = asset["kind"]
     else:
         result["status"] = "up_to_date"
     return result
@@ -3086,7 +3093,8 @@ def check_update(current_version=None):
     failed = {
         "status": "failed",
         "latest_tag": None,
-        "zip_url": None,
+        "download_url": None,
+        "download_kind": None,
         "html_url": UPDATE_RELEASES_URL,
         "current": current,
     }
@@ -3111,7 +3119,7 @@ def format_update_check_line(result):
         return "新しいバージョン %s があります（現在のバージョン v%s）\nダウンロード: %s" % (
             result["latest_tag"],
             result["current"],
-            result["zip_url"] or result["html_url"],
+            result["download_url"] or result["html_url"],
         )
     if result["status"] == "up_to_date":
         return "最新です（現在のバージョン v%s）" % result["current"]
@@ -3119,37 +3127,29 @@ def format_update_check_line(result):
 
 
 def update_banner_info(result):
-    """更新確認の結果から、GUI のバナーに出す内容を決める。不要なら None。
-
-    zip の URL があればボタンを「ダウンロード」にし、無ければ
-    「Releasesを開く」にする。tkinter には触らない（テスト用に分けてある）。
-    """
+    """更新確認の結果から、GUI のバナーに出す内容を決める。不要なら None。"""
     if not result or result.get("status") != "update_available":
         return None
-    zip_url = result.get("zip_url")
+    download_url = result.get("download_url")
     return {
         "text": "新しいバージョン %s があります" % result.get("latest_tag"),
         "latest_tag": result.get("latest_tag"),
-        "zip_url": zip_url,
+        "download_url": download_url,
+        "download_kind": result.get("download_kind"),
         "releases_url": result.get("html_url") or UPDATE_RELEASES_URL,
-        "download_label": "ダウンロード" if zip_url else "Releasesを開く",
+        "download_label": "ダウンロード" if download_url else "Releasesを開く",
     }
 
 
-def download_update_zip(url, dest_dir=None, progress=None):
-    """更新の zip を一時フォルダへダウンロードし、保存先の Path を返す。
-
-    保存先は一時フォルダの下の ReSlideUpdate フォルダ（dest_dir で変更可）。
-    progress は 0〜100 の整数（全体サイズが分からない時は None）で呼ばれる。
-    差し替えはせず、保存までで止める（開く・入れ替えは利用者の手に委ねる）。
-    """
+def download_update_asset(url, dest_dir=None, progress=None):
+    """更新アセットを一時フォルダへダウンロードし、保存先の Path を返す。"""
     folder = (
         Path(dest_dir)
         if dest_dir
         else Path(tempfile.gettempdir()) / "ReSlideUpdate"
     )
     folder.mkdir(parents=True, exist_ok=True)
-    name = url.split("/")[-1].split("?")[0] or "ReSlide-update.zip"
+    name = url.split("/")[-1].split("?")[0] or "ReSlide-update"
     dest = folder / name
     req = urllib.request.Request(url, headers={"User-Agent": UPDATE_USER_AGENT})
     with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT_SEC) as res:
@@ -3166,6 +3166,11 @@ def download_update_zip(url, dest_dir=None, progress=None):
                 if progress is not None:
                     progress(int(done * 100 / total) if total else None)
     return dest
+
+
+def download_update_zip(url, dest_dir=None, progress=None):
+    """既存の zip ダウンロード呼び出しとの互換用。"""
+    return download_update_asset(url, dest_dir=dest_dir, progress=progress)
 
 
 # ---------------------------------------------------------------- GUI（--gui）
@@ -3402,7 +3407,13 @@ def run_gui(src, prs, slides, cfg, resolver):
                 text="保存先フォルダを開く",
                 command=lambda: open_saved_folder(saved.parent),
             )
-            show_result("新しいバージョンの zip を保存しました: %s" % saved)
+            if info.get("download_kind") == "msi":
+                show_result(
+                    "新しいバージョンの MSI を保存しました。実行すると上書きで更新されます: %s"
+                    % saved
+                )
+            else:
+                show_result("新しいバージョンの zip を保存しました: %s" % saved)
 
         def on_failed():
             download_button.configure(
@@ -3414,8 +3425,8 @@ def run_gui(src, prs, slides, cfg, resolver):
 
         def work():
             try:
-                saved = download_update_zip(
-                    info["zip_url"],
+                saved = download_update_asset(
+                    info["download_url"],
                     progress=lambda pct: root.after(0, on_progress, pct),
                 )
             except Exception:
@@ -3430,7 +3441,7 @@ def run_gui(src, prs, slides, cfg, resolver):
         if info is None:
             return
         banner_label.configure(text=info["text"])
-        if info["zip_url"]:
+        if info["download_url"]:
             download_button.configure(
                 state="normal",
                 text="ダウンロード",

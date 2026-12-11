@@ -1,0 +1,9 @@
+<Project Sdk="WixToolset.Sdk/4.0.5">
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <Platform>x64</Platform>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">1.2.1</ProductVersion>
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)/../dist/ReSlide</PublishDir>
+    <OutputName>ReSlide</OutputName>
+  </PropertyGroup>
+</Project>

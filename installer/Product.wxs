@@ -1,0 +1,48 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="ReSlide" Manufacturer="Akatuki1121"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="9c82a4d1-6f37-4b8e-a251-73d0c6e94f12"
+           Language="1041" Codepage="65001" Scope="perUser" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="より新しいバージョンのReSlideが既にインストールされています。" Schedule="afterInstallExecute" />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="ReSlide">
+          <Component Id="MainExecutable" Guid="b7e8f1a2-5c34-4d6e-9a71-2f8c5d0e3b41">
+            <File Id="ReSlideExe" Source="$(var.PublishDir)/ReSlide.exe" KeyPath="yes" />
+          </Component>
+          <Directory Id="INTERNALFOLDER" Name="_internal">
+            <Component Id="UserConfiguration" Guid="c8f9a2b3-6d45-4e7f-a182-3f9d6e1a4c52" NeverOverwrite="yes">
+              <File Id="ReSlideConfig" Source="$(var.PublishDir)/_internal/reslide_config.json" KeyPath="yes" />
+              <RemoveFolder Id="RemoveInternalFolder" On="uninstall" />
+            </Component>
+          </Directory>
+          <Files Include="$(var.PublishDir)/**/*">
+            <Exclude Files="$(var.PublishDir)/ReSlide.exe" />
+            <Exclude Files="$(var.PublishDir)/_internal/reslide_config.json" />
+          </Files>
+          <Component Id="InstallFolderCleanup" Guid="d9a0b3c4-7e56-4f80-b293-40ae7f2b5d63">
+            <CreateFolder />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\Akatuki1121\ReSlide" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ReSlideProgramMenuFolder" Name="ReSlide">
+        <Component Id="StartMenuShortcut" Guid="e0b1c4d5-8f67-4091-a3c4-51bf803c6e74">
+          <Shortcut Id="ReSlideStartMenuShortcut" Name="ReSlide" Target="[#ReSlideExe]" Arguments="--gui" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+          <RemoveFolder Id="RemoveReSlideProgramMenuFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\Akatuki1121\ReSlide" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="MainFeature" Title="ReSlide" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="UserConfiguration" />
+      <ComponentRef Id="InstallFolderCleanup" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

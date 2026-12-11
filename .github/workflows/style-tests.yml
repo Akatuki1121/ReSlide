@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "見た目の決まり方"
+      - "MSI化"
   pull_request:
     branches:
       - main
