@@ -84,4 +84,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" dist/*.msi dist/*.zip --repo "$GH_REPO" --title "ReSlide $TAG" --notes "MSIを実行してインストールしてください。スタートメニューのReSlideから起動できます。.pptxをショートカットへドラッグ＆ドロップできます。更新は新しいMSIを実行すると上書きされます。zipはポータブル用です。exeは無署名のためSmartScreenの警告が出る場合があります。"
+          gh release create "$TAG" dist/*.msi dist/*.zip --repo "$GH_REPO" --title "ReSlide $TAG" --notes "MSIを実行してインストールしてください。インストール後はスタートメニューの「ReSlide」から起動できます。.pptxファイルをショートカットへドラッグ＆ドロップして起動することもできます。更新は新しいMSIを実行すると上書きされます。zipはポータブル用です。exeは無署名です。WindowsのSmartScreenで警告が出た時は、「詳細情報」を選んでから「実行」を押してください。"
