@@ -91,6 +91,8 @@ class MsiUpdateHelperTests(unittest.TestCase):
         self.assertIn(install_exe, joined)
         self.assertIn("Start-Sleep -Seconds 2", joined)
         self.assertIn("Start-Process -FilePath 'msiexec.exe'", joined)
+        self.assertIn("if (-not $installed)", joined)
+        self.assertIn("$arguments = '/i ' + [char]34 + $msi + [char]34", joined)
         self.assertIn("Start-Process -FilePath $installExe -ArgumentList '--gui'", joined)
 
     def test_non_windows_does_not_build_helper(self):
@@ -104,6 +106,12 @@ class MsiUpdateHelperTests(unittest.TestCase):
                 "/tmp/ReSlide-1.3.1.msi", system="linux"
             )
         )
+        with mock.patch.object(reslide.sys, "platform", "darwin"):
+            with mock.patch.object(reslide.subprocess, "Popen") as popen:
+                self.assertFalse(
+                    reslide.start_msi_update_helper("/tmp/ReSlide-1.3.1.msi")
+                )
+                popen.assert_not_called()
 
 
 if __name__ == "__main__":

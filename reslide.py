@@ -3566,7 +3566,7 @@ def run_gui(src, prs, slides, cfg, resolver):
         except Exception as exc:
             messagebox.showerror(
                 "更新の開始",
-                "更新を開始できませんでした。ダウンロードした MSI を保存先から実行してください。\\n%s"
+                "更新を開始できませんでした。ダウンロードした MSI を保存先から実行してください。\n%s"
                 % exc,
             )
             return
