@@ -3040,7 +3040,7 @@ def pick_release_asset(assets):
         for a in assets or []
     ]
     for name, url in candidates:
-        if name.startswith("ReSlide-") and name.endswith("-win-x64-ja.msi") and url:
+        if name.startswith("ReSlide-") and name.endswith(".msi") and url:
             return {"url": url, "kind": "msi"}
     for name, url in candidates:
         if name.startswith("ReSlide-") and name.endswith(".zip") and url:
