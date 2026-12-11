@@ -4,7 +4,7 @@
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/sousei_1121)
 
-- 対象: まずWindowsで作り、いずれMacにも対応する予定。短い企画発表やプレゼンで映すスライド
+- 対象: Windows版を正として提供。Mac版は Apple Silicon（arm64）向けのベストエフォート配布。短い企画発表やプレゼンで映すスライド
 - 入力: 自分で作った既存の .pptx ファイル
 - 判定の基準: 作者自身の過去のスライド作りの経験と、実際に発表資料へ受けた指摘をもとに決めています
 
@@ -52,11 +52,19 @@
 3. 更新するときは新しい MSI を実行してください。インストール済みの版に上書き更新されます。
 4. アンインストールは Windows の「設定」→「アプリ」→「インストールされているアプリ」から ReSlide を選びます。
 
+### Mac版（ベストエフォート）
+
+1. Releases から ReSlide-＜版＞-mac-arm64.zip をダウンロードして展開し、ReSlide.app を開きます。
+2. 署名・公証を行っていないため、初回はアプリを右クリックして「開く」を選んでください。Gatekeeper の警告が出た場合も、この手順で起動します。
+3. .pptx ファイルを ReSlide.app のアイコンへドラッグ＆ドロップして開くこともできます。
+4. 不具合を報告する際は、ログファイルも添えてください。保存先は ~/Library/Logs/ReSlide/reslide.log です。
+
+Mac版は Apple Silicon（arm64）向けのベストエフォート配布です。動作の正は Windows版とします。
+
 ### zip（ポータブル版）
 
 zip を展開し、ReSlide フォルダ内の ReSlide.exe を使います。従来どおり ReSlide.bat に .pptx をドラッグ＆ドロップして起動できます。設定は ReSlide/_internal/reslide_config.json を編集してください。zip 版の更新は新しい zip の内容に手動で差し替えます。
 
 詳しくは同梱の「使い方.txt」を見てください。
 
-- Windows版を提供しています。
-- Mac版は今後対応予定です。
+- Windows版を正として提供しています。Mac版はベストエフォートです。

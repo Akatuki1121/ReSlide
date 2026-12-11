@@ -24,6 +24,7 @@ import re
 import sys
 import tempfile
 import threading
+import traceback
 import unicodedata
 import urllib.error
 import urllib.request
@@ -3246,6 +3247,71 @@ def structure_results_summary(results):
     return "\n".join(L)
 
 
+
+def gui_log_path(system=None, home=None, local_app_data=None):
+    """GUI の例外ログ保存先を OS ごとに返す。"""
+    system = sys.platform if system is None else system
+    home = Path.home() if home is None else Path(home)
+    if system == "darwin":
+        return home / "Library" / "Logs" / "ReSlide" / "reslide.log"
+    if system.startswith("win"):
+        base = local_app_data or os.environ.get("LOCALAPPDATA")
+        if not base:
+            base = home / "AppData" / "Local"
+        return Path(base) / "ReSlide" / "Logs" / "reslide.log"
+    return home / ".local" / "state" / "ReSlide" / "reslide.log"
+
+
+def append_gui_exception_log(exc_type, exc_value, exc_tb, log_path=None):
+    """GUI で発生した未処理例外のトレースバックを追記する。"""
+    path = Path(log_path) if log_path is not None else gui_log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as log_file:
+        log_file.write("\n" + "=" * 72 + "\n")
+        log_file.writelines(traceback.format_exception(exc_type, exc_value, exc_tb))
+    return path
+
+
+def install_gui_exception_logging(root, messagebox):
+    """Tk のコールバック、メインスレッド、バックグラウンドの未処理例外を記録する。"""
+    def report_exception(exc_type, exc_value, exc_tb):
+        try:
+            path = append_gui_exception_log(exc_type, exc_value, exc_tb)
+            message = (
+                "予期しないエラーが発生しました。\n"
+                "ログの保存先: %s" % path
+            )
+        except Exception as log_error:
+            message = (
+                "予期しないエラーが発生しました。\n"
+                "ログの保存に失敗しました: %s" % log_error
+            )
+        try:
+            messagebox.showerror("ReSlide - エラー", message)
+        except Exception:
+            pass
+
+    def report_thread_exception(args):
+        try:
+            path = append_gui_exception_log(
+                args.exc_type, args.exc_value, args.exc_traceback
+            )
+            message = "予期しないエラーが発生しました。\nログの保存先: %s" % path
+        except Exception as log_error:
+            message = "予期しないエラーが発生しました。\nログの保存に失敗しました: %s" % log_error
+        try:
+            root.after(
+                0,
+                lambda: messagebox.showerror("ReSlide - エラー", message),
+            )
+        except Exception:
+            pass
+
+    root.report_callback_exception = report_exception
+    sys.excepthook = report_exception
+    threading.excepthook = report_thread_exception
+
+
 def run_gui(src, prs, slides, cfg, resolver):
     """構成の指摘を一覧で見て、選んで修正するウィンドウを開く。
 
@@ -3260,6 +3326,7 @@ def run_gui(src, prs, slides, cfg, resolver):
     rows = build_structure_rows(structure_findings)
 
     root = tk.Tk()
+    install_gui_exception_logging(root, messagebox)
     root.title("ReSlide - %s" % src.name)
     root.geometry("900x680")
 
