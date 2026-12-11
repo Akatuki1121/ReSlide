@@ -46,10 +46,12 @@ jobs:
             if ($p.ExitCode -notin @(0,3010)) { throw "msiexec failed: $($p.ExitCode)" }
           }
           Run-Msi '/i' (Resolve-Path verification/ReSlide-0.0.1-test.msi).Path
+          if (-not (Test-Path $dir)) { throw 'Install directory missing after old install' }
           if (-not (Test-Path (Join-Path $dir 'ReSlide.exe'))) { throw 'Old version executable missing' }
           if (-not (Test-Path $shortcut)) { throw 'Start Menu shortcut missing after old install' }
           Write-Host 'PASS: old version installed; executable and shortcut exist.'
           Run-Msi '/i' (Resolve-Path verification/ReSlide-0.0.2-test.msi).Path
+          if (-not (Test-Path $dir)) { throw 'Install directory missing after upgrade' }
           if (-not (Test-Path (Join-Path $dir 'ReSlide.exe'))) { throw 'Executable missing after upgrade' }
           if (-not (Test-Path $shortcut)) { throw 'Shortcut missing after upgrade' }
           $apps = Get-ChildItem 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object DisplayName -eq 'ReSlide'
