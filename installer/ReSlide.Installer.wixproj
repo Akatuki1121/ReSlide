@@ -4,6 +4,7 @@
     <Platform>x64</Platform>
     <ProductVersion Condition="'$(ProductVersion)' == ''">1.2.1</ProductVersion>
     <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)/../dist/ReSlide</PublishDir>
+    <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishDir)</DefineConstants>
     <OutputName>ReSlide</OutputName>
   </PropertyGroup>
 </Project>
