@@ -71,8 +71,61 @@ jobs:
             ReSlide-*.zip
             ReSlide-*-win-x64-ja.msi
           if-no-files-found: error
+  build-mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Check runner architecture
+        run: |
+          if [[ "$(uname -m)" != "arm64" ]]; then
+            echo "mac-arm64 の配布物を作るには arm64 runner が必要です。実際のアーキテクチャ: $(uname -m)"
+            exit 1
+          fi
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+      - name: Build app
+        run: pyinstaller --windowed --name ReSlide --add-data "reslide_config.json:." reslide.py
+      - name: Smoke test app
+        run: |
+          test -x dist/ReSlide.app/Contents/MacOS/ReSlide
+          python - <<'PY'
+          from pptx import Presentation
+          from pptx.util import Pt
+
+          prs = Presentation()
+          slide = prs.slides.add_slide(prs.slide_layouts[6])
+          textbox = slide.shapes.add_textbox(100000, 100000, 4000000, 1000000)
+          textbox.text_frame.text = "テスト"
+          textbox.text_frame.paragraphs[0].runs[0].font.size = Pt(10)
+          prs.save("smoke.pptx")
+          PY
+          ./dist/ReSlide.app/Contents/MacOS/ReSlide --fix smoke.pptx
+          test -f smoke_reslide.pptx
+      - name: Package app
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev"
+          fi
+          ditto -c -k --sequesterRsrc --keepParent dist/ReSlide.app "ReSlide-${version}-mac-arm64.zip"
+          unzip -l "ReSlide-${version}-mac-arm64.zip" | grep -q 'ReSlide.app/Contents/MacOS/ReSlide'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReSlide-mac
+          path: ReSlide-*-mac-arm64.zip
+          if-no-files-found: error
   create-release:
-    needs: build
+    needs: [build, build-mac]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -80,10 +133,15 @@ jobs:
         with:
           name: ReSlide-windows
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReSlide-mac
+          path: dist
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" dist/*.msi dist/*.zip --repo "$GH_REPO" --title "ReSlide $TAG" --notes "MSIを実行してインストールしてください。インストール後はスタートメニューの「ReSlide」から起動できます。.pptxファイルをショートカットへドラッグ＆ドロップして起動することもできます。更新は新しいMSIを実行すると上書きされます。zipはポータブル用です。exeは無署名です。WindowsのSmartScreenで警告が出た時は、「詳細情報」を選んでから「実行」を押してください。"
+          gh release create "$TAG" dist/*.msi dist/*.zip --repo "$GH_REPO" --title "ReSlide $TAG" --notes "MSIを実行してインストールしてください。インストール後はスタートメニューの「ReSlide」から起動できます。.pptxファイルをショートカットへドラッグ＆ドロップして起動することもできます。更新は新しいMSIを実行すると上書きされます。zipはポータブル用です。exeは無署名です。WindowsのSmartScreenで警告が出た時は、「詳細情報」を選んでから「実行」を押してください。
+Mac版は ReSlide-<版>-mac-arm64.zip を展開し、ReSlide.app を開いてください。未署名のため、初回は右クリックから「開く」を選んでください。"
