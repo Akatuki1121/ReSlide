@@ -17,10 +17,6 @@
               <RemoveFolder Id="RemoveInternalFolder" On="uninstall" />
             </Component>
           </Directory>
-          <Files Include="$(var.PublishDir)/**/*">
-            <Exclude Files="$(var.PublishDir)/ReSlide.exe" />
-            <Exclude Files="$(var.PublishDir)/_internal/reslide_config.json" />
-          </Files>
           <Component Id="InstallFolderCleanup" Guid="d9a0b3c4-7e56-4f80-b293-40ae7f2b5d63">
             <CreateFolder />
             <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
@@ -38,11 +34,18 @@
         </Component>
       </Directory>
     </StandardDirectory>
+    <ComponentGroup Id="PublishedFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)/**/*">
+        <Exclude Files="$(var.PublishDir)/ReSlide.exe" />
+        <Exclude Files="$(var.PublishDir)/_internal/reslide_config.json" />
+      </Files>
+    </ComponentGroup>
     <Feature Id="MainFeature" Title="ReSlide" Level="1">
       <ComponentRef Id="MainExecutable" />
       <ComponentRef Id="UserConfiguration" />
       <ComponentRef Id="InstallFolderCleanup" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentGroupRef Id="PublishedFiles" />
     </Feature>
   </Package>
 </Wix>

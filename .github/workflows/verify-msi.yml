@@ -28,11 +28,12 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force verification | Out-Null
-          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=0.0.1 -p:PublishDir="$PWD/dist/ReSlide"
+          dotnet build installer/ReSlide.Installer.wixproj --configuration Release --no-incremental -p:Platform=x64 -p:ProductVersion=0.0.1 -p:PublishDir="$PWD/dist/ReSlide"
           $one = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Select-Object -First 1
           if (-not $one) { throw '0.0.1 MSI missing' }
           Copy-Item $one.FullName verification/ReSlide-0.0.1-test.msi
-          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=0.0.2 -p:PublishDir="$PWD/dist/ReSlide"
+          Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Remove-Item -Force
+          dotnet build installer/ReSlide.Installer.wixproj --configuration Release --no-incremental -p:Platform=x64 -p:ProductVersion=0.0.2 -p:PublishDir="$PWD/dist/ReSlide"
           $two = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Select-Object -First 1
           if (-not $two) { throw '0.0.2 MSI missing' }
           Copy-Item $two.FullName verification/ReSlide-0.0.2-test.msi
@@ -54,7 +55,20 @@ jobs:
           if (-not (Test-Path $dir)) { throw 'Install directory missing after upgrade' }
           if (-not (Test-Path (Join-Path $dir 'ReSlide.exe'))) { throw 'Executable missing after upgrade' }
           if (-not (Test-Path $shortcut)) { throw 'Shortcut missing after upgrade' }
-          $apps = Get-ChildItem 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object DisplayName -eq 'ReSlide'
+          $uninstallPaths = @(
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+            'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+            'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+          )
+          $apps = @($uninstallPaths | ForEach-Object {
+            Get-ChildItem $_ -ErrorAction SilentlyContinue
+          } | ForEach-Object {
+            Get-ItemProperty $_.PSPath
+          } | Where-Object DisplayName -eq 'ReSlide')
+          Write-Host "ReSlide uninstall registration count: $(@($apps).Count)"
+          foreach ($app in @($apps)) {
+            Write-Host "DisplayName=$($app.DisplayName); DisplayVersion=$($app.DisplayVersion)"
+          }
           if (@($apps).Count -ne 1 -or $apps[0].DisplayVersion -ne '0.0.2') { throw 'Old version registration remains or new version missing' }
           Write-Host 'PASS: new version upgraded in place; one uninstall entry remains.'
           Run-Msi '/x' (Resolve-Path verification/ReSlide-0.0.2-test.msi).Path

@@ -50,6 +50,8 @@ jobs:
       - name: MSI smoke install
         shell: pwsh
         run: |
+          chcp.com 65001 | Out-Null
+          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
           $msi = (Get-ChildItem . -Filter 'ReSlide-*-win-x64-ja.msi' | Select-Object -First 1).FullName
           $dir = Join-Path $env:LOCALAPPDATA 'Programs/ReSlide'
           $p = Start-Process msiexec.exe -ArgumentList ('/i "' + $msi + '" /qn /norestart') -Wait -PassThru
