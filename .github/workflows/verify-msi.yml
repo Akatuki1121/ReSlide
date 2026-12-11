@@ -23,7 +23,7 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
       - name: Build frozen application
-        run: pyinstaller --onedir --contents-directory _internal --name ReSlide --add-data "reslide_config.json;_internal" reslide.py
+        run: pyinstaller --onedir --contents-directory _internal --name ReSlide --add-data "reslide_config.json;." reslide.py
       - name: Build two MSI versions
         shell: pwsh
         run: |
