@@ -3709,6 +3709,11 @@ def sha256(path):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(
         description="pptx の見やすさ問題をレポートする（--fix で自動調整、--split でページ分割、--reorder-apply で並び替えも行う）"
     )
@@ -3764,11 +3769,6 @@ def main(argv=None):
         "--version", action="version", version="ReSlide %s" % __version__
     )
     args = ap.parse_args(argv)
-    for s in (sys.stdout, sys.stderr):
-        try:
-            s.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
     if args.check_update:
         print(format_update_check_line(check_update()))
         return 0
