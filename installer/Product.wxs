@@ -14,10 +14,12 @@
           <Directory Id="INTERNALFOLDER" Name="_internal">
             <Component Id="UserConfiguration" Guid="c8f9a2b3-6d45-4e7f-a182-3f9d6e1a4c52" NeverOverwrite="yes">
               <File Id="ReSlideConfig" Source="$(var.PublishDir)/_internal/reslide_config.json" KeyPath="yes" />
+              <RemoveFolder Id="RemoveInternalFolder" On="uninstall" />
             </Component>
           </Directory>
           <Files Include="$(var.PublishDir)/**/*">
-            <Exclude Files="$(var.PublishDir)/ReSlide.exe;$(var.PublishDir)/_internal/reslide_config.json" />
+            <Exclude Files="$(var.PublishDir)/ReSlide.exe" />
+            <Exclude Files="$(var.PublishDir)/_internal/reslide_config.json" />
           </Files>
           <Component Id="InstallFolderCleanup" Guid="d9a0b3c4-7e56-4f80-b293-40ae7f2b5d63">
             <CreateFolder />
