@@ -1,0 +1,62 @@
+name: Verify MSI Upgrade
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+      - name: Build frozen application
+        run: pyinstaller --onedir --contents-directory _internal --name ReSlide --add-data "reslide_config.json;_internal" reslide.py
+      - name: Build two MSI versions
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force verification | Out-Null
+          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=0.0.1 -p:PublishDir="$PWD/dist/ReSlide"
+          $one = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Select-Object -First 1
+          if (-not $one) { throw '0.0.1 MSI missing' }
+          Copy-Item $one.FullName verification/ReSlide-0.0.1-test.msi
+          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=0.0.2 -p:PublishDir="$PWD/dist/ReSlide"
+          $two = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Select-Object -First 1
+          if (-not $two) { throw '0.0.2 MSI missing' }
+          Copy-Item $two.FullName verification/ReSlide-0.0.2-test.msi
+      - name: Install, upgrade, uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs/ReSlide'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ReSlide/ReSlide.lnk'
+          function Run-Msi([string]$op, [string]$path) {
+            $p = Start-Process msiexec.exe -ArgumentList ($op + ' "' + $path + '" /qn /norestart') -Wait -PassThru
+            if ($p.ExitCode -notin @(0,3010)) { throw "msiexec failed: $($p.ExitCode)" }
+          }
+          Run-Msi '/i' (Resolve-Path verification/ReSlide-0.0.1-test.msi).Path
+          if (-not (Test-Path (Join-Path $dir 'ReSlide.exe'))) { throw 'Old version executable missing' }
+          if (-not (Test-Path $shortcut)) { throw 'Start Menu shortcut missing after old install' }
+          Write-Host 'PASS: old version installed; executable and shortcut exist.'
+          Run-Msi '/i' (Resolve-Path verification/ReSlide-0.0.2-test.msi).Path
+          if (-not (Test-Path (Join-Path $dir 'ReSlide.exe'))) { throw 'Executable missing after upgrade' }
+          if (-not (Test-Path $shortcut)) { throw 'Shortcut missing after upgrade' }
+          $apps = Get-ChildItem 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object DisplayName -eq 'ReSlide'
+          if (@($apps).Count -ne 1 -or $apps[0].DisplayVersion -ne '0.0.2') { throw 'Old version registration remains or new version missing' }
+          Write-Host 'PASS: new version upgraded in place; one uninstall entry remains.'
+          Run-Msi '/x' (Resolve-Path verification/ReSlide-0.0.2-test.msi).Path
+          if (Test-Path (Join-Path $dir 'ReSlide.exe')) { throw 'Executable remains after uninstall' }
+          if (Test-Path $shortcut) { throw 'Shortcut remains after uninstall' }
+          if (Test-Path $dir) { throw 'Install directory remains after uninstall' }
+          Write-Host 'PASS: uninstall removed executable, shortcut, and install directory.'
