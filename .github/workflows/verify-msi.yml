@@ -55,7 +55,16 @@ jobs:
           if (-not (Test-Path $dir)) { throw 'Install directory missing after upgrade' }
           if (-not (Test-Path (Join-Path $dir 'ReSlide.exe'))) { throw 'Executable missing after upgrade' }
           if (-not (Test-Path $shortcut)) { throw 'Shortcut missing after upgrade' }
-          $apps = Get-ChildItem 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object DisplayName -eq 'ReSlide'
+          $uninstallPaths = @(
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+            'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+            'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+          )
+          $apps = @($uninstallPaths | ForEach-Object {
+            Get-ChildItem $_ -ErrorAction SilentlyContinue
+          } | ForEach-Object {
+            Get-ItemProperty $_.PSPath
+          } | Where-Object DisplayName -eq 'ReSlide')
           Write-Host "ReSlide uninstall registration count: $(@($apps).Count)"
           foreach ($app in @($apps)) {
             Write-Host "DisplayName=$($app.DisplayName); DisplayVersion=$($app.DisplayVersion)"
