@@ -45,7 +45,7 @@ jobs:
           Copy-Item $built.FullName $msiName
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/ReSlide release/ -Recurse
-          Copy-Item reslide_config.json, 使い方.txt release/
+          Copy-Item ReSlide.bat, 使い方.txt release/
           Compress-Archive -Path release/* -DestinationPath "ReSlide-$version.zip"
       - name: MSI smoke install
         shell: pwsh

@@ -3052,7 +3052,7 @@ def interpret_update_response(data, current_version):
     """GitHub API の応答（releases/latest の JSON）を、更新確認の結果に直す。
 
     ネットワークには触らない。結果は status（update_available / up_to_date /
-    failed）、latest_tag、zip_url、html_url、current を持つ dict。
+    failed）、latest_tag、download_url、download_kind、html_url、current を持つ dict。
     """
     result = {
         "status": "failed",
@@ -3093,7 +3093,8 @@ def check_update(current_version=None):
     failed = {
         "status": "failed",
         "latest_tag": None,
-        "zip_url": None,
+        "download_url": None,
+        "download_kind": None,
         "html_url": UPDATE_RELEASES_URL,
         "current": current,
     }
