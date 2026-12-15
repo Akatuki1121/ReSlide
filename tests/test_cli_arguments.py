@@ -19,9 +19,10 @@ class CliArgumentTests(unittest.TestCase):
     def test_normal_execution_without_pptx_returns_usage_error(self):
         stderr = io.StringIO()
         with redirect_stderr(stderr):
-            result = reslide.main([])
+            with self.assertRaises(SystemExit) as raised:
+                reslide.main([])
 
-        self.assertEqual(result, 2)
+        self.assertEqual(raised.exception.code, 2)
         self.assertIn("usage:", stderr.getvalue())
 
 
