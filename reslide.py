@@ -1522,17 +1522,243 @@ def apply_style_fixes(slides, cfg, slide_w, slide_h, record):
             _style_apply_shape_effects(e, sno, record)
 
 
+def _style_font_name(props, run_text=""):
+    if props is None:
+        return None
+    east_asian = any(unicodedata.east_asian_width(ch) in ("W", "F") for ch in run_text)
+    tags = ("ea", "latin", "cs") if east_asian else ("latin", "ea", "cs")
+    for tag in tags:
+        node = props.find("a:" + tag, NS)
+        if node is not None and node.get("typeface"):
+            return node.get("typeface")
+    return None
+
+
+def _style_theme_font(theme_root, family_name, part, run_el):
+    family = theme_root.find("a:themeElements/a:fontScheme/a:%sFont" % family_name, NS)
+    if family is None:
+        return None
+    node = family.find("a:" + part, NS)
+    name = node.get("typeface") if node is not None else None
+    if name:
+        return name
+    if part == "ea":
+        rpr = run_el.find("a:rPr", NS)
+        lang = rpr.get("lang") if rpr is not None else None
+        script = ("Jpan" if lang and lang.startswith("ja") else
+                  "Hans" if lang and lang in ("zh-CN", "zh-SG") else
+                  "Hant" if lang and lang.startswith("zh") else
+                  "Hang" if lang and lang.startswith("ko") else None)
+        supplemental = family.find("a:font[@script='%s']" % script, NS) if script else None
+        if supplemental is None:
+            supplemental = family.find("a:font", NS)
+        return supplemental.get("typeface") if supplemental is not None else None
+    return None
+
+
+def _style_inherited_nodes(resolver, shape, run_el):
+    p_el = run_el.getparent()
+    ppr = p_el.find("a:pPr", NS) if p_el is not None else None
+    lvl = int(ppr.get("lvl", 0)) if ppr is not None else 0
+    nodes = [run_el.find("a:rPr", NS)]
+    if ppr is not None:
+        nodes.append(ppr.find("a:defRPr", NS))
+    nodes.append(p_el.find("a:endParaRPr", NS) if p_el is not None else None)
+    lst = shape._element.find("p:txBody/a:lstStyle", NS) if shape is not None else None
+    nodes.append(_lvl_defrpr(lst, lvl))
+    try:
+        llst, mlst = resolver._layout_lst(shape)
+    except Exception:
+        llst, mlst = None, None
+    nodes.extend((_lvl_defrpr(llst, lvl), _lvl_defrpr(mlst, lvl)))
+    try:
+        master = shape.part.slide.slide_layout.slide_master
+        tx = master._element.find("p:txStyles", NS)
+        style = tx.find(
+            {"title": "p:titleStyle", "body": "p:bodyStyle", "other": "p:otherStyle"}[
+                resolver._ph_kind(shape)
+            ], NS
+        )
+        nodes.append(_lvl_defrpr(style, lvl))
+        theme_part = next((rel.target_part for rel in master.part.rels.values()
+                           if rel.reltype.endswith("/theme")), None)
+        theme_root = etree.fromstring(theme_part.blob) if theme_part is not None else None
+    except Exception:
+        master, theme_root = None, None
+    nodes.append(_lvl_defrpr(resolver.default_style, lvl))
+    return nodes, master, theme_root
+
+
+def _style_effective_size(resolver, shape, run_el):
+    """run → 段落 defRPr → endParaRPr → lstStyle → レイアウト/マスターの順でサイズを解決する。"""
+    nodes, _master, _theme_root = _style_inherited_nodes(resolver, shape, run_el)
+    for node in nodes:
+        size = _sz(node)
+        if size:
+            return size
+    return None
+
+
+def _style_effective_font(resolver, shape, run_el, run_text=""):
+    """run → 段落既定値 → 段落末 → lstStyle → レイアウト/マスターの順で書体を解決する。"""
+    nodes, _master, theme_root = _style_inherited_nodes(resolver, shape, run_el)
+    for node in nodes:
+        name = _style_font_name(node, run_text)
+        if name:
+            if name in ("+mj-lt", "+mj-ea", "+mj-cs", "+mn-lt", "+mn-ea", "+mn-cs"):
+                if theme_root is None:
+                    continue
+                major = name.startswith("+mj")
+                family_name = "major" if major else "minor"
+                part = "latin" if name.endswith("-lt") else ("ea" if name.endswith("-ea") else "cs")
+                name = _style_theme_font(theme_root, family_name, part, run_el)
+            if name:
+                return name
+    if theme_root is not None:
+        return _style_theme_font(theme_root, "minor", "latin", run_el)
+    return None
+
+
+def _style_is_heading(elem, sizes, median_size, cfg):
+    if elem.ph_type in cfg["title_placeholder_types"]:
+        return True
+    return bool(sizes and median_size is not None
+                and max(sizes) >= median_size + cfg.get("heading_margin_pt", 2))
+
+
+def _style_luminance(rgb):
+    values = []
+    for channel in rgb:
+        value = channel / 255.0
+        values.append(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2]
+
+
+def _style_contrast_ratio(first, second):
+    light, dark = sorted((_style_luminance(first), _style_luminance(second)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+_STYLE_HIGHLIGHT_COLORS = {
+    "black": (0, 0, 0), "blue": (0, 0, 255), "cyan": (0, 255, 255),
+    "green": (0, 255, 0), "magenta": (255, 0, 255), "red": (255, 0, 0),
+    "yellow": (255, 255, 0), "white": (255, 255, 255),
+    "darkBlue": (0, 0, 128), "darkCyan": (0, 128, 128),
+    "darkGreen": (0, 128, 0), "darkMagenta": (128, 0, 128),
+    "darkRed": (128, 0, 0), "darkYellow": (128, 128, 0),
+    "darkGray": (128, 128, 128), "lightGray": (192, 192, 192),
+}
+
+
+def _style_highlight_rgb(run_el, shape=None):
+    rpr = run_el.find("a:rPr", NS)
+    highlight = rpr.find("a:highlight", NS) if rpr is not None else None
+    if highlight is None:
+        return None
+    color = highlight.find("a:srgbClr", NS)
+    if color is not None and not len(color) and len(color.get("val", "")) == 6:
+        value = color.get("val")
+        try:
+            return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+        except ValueError:
+            return None
+    color = highlight.find("a:prstClr", NS)
+    if color is not None:
+        return _STYLE_HIGHLIGHT_COLORS.get(color.get("val"))
+    color = highlight.find("a:schemeClr", NS)
+    if color is not None and not len(color) and shape is not None:
+        try:
+            master = shape.part.slide.slide_layout.slide_master
+            return _theme_scheme_colors(master).get(color.get("val"))
+        except Exception:
+            return None
+    return None
+
+
+def _style_color_from_props(props, master):
+    if props is None:
+        return None
+    fill = props.find("a:solidFill", NS)
+    if fill is None or len(fill) != 1 or len(fill[0]):
+        return None
+    color = fill[0]
+    tag, value = color.tag.rsplit("}", 1)[-1], color.get("val")
+    if tag == "srgbClr" and value and len(value) == 6:
+        try:
+            return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+        except ValueError:
+            return None
+    if tag == "schemeClr" and value and master is not None:
+        return _theme_scheme_colors(master).get(value)
+    if tag == "sysClr" and color.get("lastClr"):
+        value = color.get("lastClr")
+        if len(value) == 6:
+            try:
+                return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+            except ValueError:
+                return None
+    if tag == "prstClr":
+        return _STYLE_HIGHLIGHT_COLORS.get(value)
+    return None
+
+
+def _style_effective_text_color(resolver, shape, run_el):
+    """run → 段落既定値 → 段落末 → lstStyle → レイアウト/マスターの文字色。"""
+    nodes, master, _theme_root = _style_inherited_nodes(resolver, shape, run_el)
+    for node in nodes:
+        color = _style_color_from_props(node, master)
+        if color is not None:
+            return color
+    return (0, 0, 0)
+
+
+def _style_table_units(elem):
+    """表のセル末尾にある数値＋単位を (列, 単位) として返す。"""
+    if elem.kind != "表" or elem.shape is None:
+        return []
+    unit_re = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?\s*(円|pt|％|%|mm|cm|kg|g|人|回|件|枚|個|秒|分|時間|日|年)$")
+    found = []
+    for unit in elem.units:
+        match = re.search(r"セル\(\d+行(\d+)列\)", unit.label)
+        if match is None:
+            continue
+        for text_value in unit.text.splitlines():
+            result = unit_re.search(text_value.strip())
+            if result:
+                found.append((int(match.group(1)), result.group(1)))
+    return found
+
+
 def judge_style(slides, cfg, resolver):
     """「見た目の決まり方」の診断。資料全体の指標とスライド別の指標を分けて返す。"""
     global_findings, slide_findings = [], []
     emoji_re = re.compile("[\\U0001F000-\\U0001FAFF\\U00002600-\\U000027BF]")
     english_re = re.compile(r"^[A-Za-z][A-Za-z0-9\\s.,!?;:'()&/+-]*$")
+    heading_punctuation_re = re.compile(r"[。、，．！？!?：:；;]")
+    arrow_re = re.compile(r"[↗↘↖↙⇒⇗⇘⇖⇙⇨⇦⇧⇩↔⇔⇐⇑⇓]")
     total_chars = total_bold_chars = 0
-    all_colors, card_groups_by_slide = set(), []
+    all_colors, all_sizes, element_sizes = set(), [], {}
+    font_sets = {"見出し": set(), "本文": set()}
+
+    for elems in slides:
+        for e in elems:
+            sizes = []
+            for unit in e.units:
+                for p in unit.paragraphs:
+                    for (_n, _size, _src), (run_el, _txt) in zip(p["runs"], p["run_els"]):
+                        size = _style_effective_size(resolver, e.shape, run_el)
+                        if size is not None:
+                            sizes.append(size * unit.scale)
+            element_sizes[id(e)] = sizes
+            all_sizes.extend(sizes)
+    sorted_sizes = sorted(all_sizes)
+    median_size = (
+        (sorted_sizes[(len(sorted_sizes) - 1) // 2] + sorted_sizes[len(sorted_sizes) // 2]) / 2.0
+        if sorted_sizes else None
+    )
 
     for sno, elems in enumerate(slides, 1):
-        findings = []
-        card_groups = {}
+        findings, card_groups, table_units = [], {}, {}
         for e in elems:
             if e.shape is not None:
                 try:
@@ -1557,6 +1783,9 @@ def judge_style(slides, cfg, resolver):
                                     all_colors.add(rgb)
                     except Exception:
                         pass
+                    for col, unit_name in _style_table_units(e):
+                        table_units.setdefault(col, {}).setdefault(unit_name, 0)
+                        table_units[col][unit_name] += 1
                 if e.kind == "グラフ":
                     try:
                         n_series = len(e.shape.chart.series)
@@ -1564,8 +1793,17 @@ def judge_style(slides, cfg, resolver):
                         n_series = 0
                     findings.append({"slide": sno, "type": "グラフの系列数",
                                      "detail": "「%s」: %d系列" % (e.name, n_series)})
+            is_heading = _style_is_heading(e, element_sizes[id(e)], median_size, cfg)
             for unit in e.units:
                 text_value = unit.text.strip()
+                if text_value and is_heading:
+                    if heading_punctuation_re.search(text_value):
+                        findings.append({"slide": sno, "type": "見出しの句読点",
+                                         "detail": "「%s」: 見出しは、この資料の見出しの決まり方に合わせ、句読点を含めない形が望ましい" % text_value[:30]})
+                    heading_length = len(text_value.replace("\n", ""))
+                    if heading_length > 20:
+                        findings.append({"slide": sno, "type": "見出しの長さ",
+                                         "detail": "%d字: この資料の見出しの長さに対して長め（20字以内が目安）" % heading_length})
                 for p in unit.paragraphs:
                     for (n, _size, _src), (run_el, run_text) in zip(p["runs"], p["run_els"]):
                         total_chars += n
@@ -1574,9 +1812,28 @@ def judge_style(slides, cfg, resolver):
                         if emoji_re.search(run_text):
                             findings.append({"slide": sno, "type": "絵文字",
                                              "detail": "「%s」: 絵文字を含む" % run_text[:24].replace("\\n", " ")})
+                        if arrow_re.search(run_text):
+                            findings.append({"slide": sno, "type": "矢印の文字記号代用",
+                                             "detail": "「%s」: 矢印記号ではなく図形の矢印を使うと、この資料の表現の決まり方に揃えやすい" % run_text[:24]})
+                        highlight = _style_highlight_rgb(run_el, e.shape)
+                        if highlight is not None:
+                            text_color = _style_effective_text_color(resolver, e.shape, run_el)
+                            contrast = _style_contrast_ratio(highlight, text_color)
+                            if contrast < 4.5:
+                                findings.append({"slide": sno, "type": "マーカー強調のコントラスト",
+                                                 "detail": "ハイライトと文字色のコントラスト比 %.2f（基準 4.5未満）" % contrast})
+                        if e.shape is not None:
+                            font = _style_effective_font(resolver, e.shape, run_el, run_text)
+                            if font:
+                                font_sets["見出し" if is_heading else "本文"].add(font)
                 if text_value and len(text_value) <= cfg.get("style_english_max_chars", 20) and english_re.fullmatch(text_value):
                     findings.append({"slide": sno, "type": "短い英字のみの要素",
                                      "detail": "「%s」" % text_value[:30]})
+        for col, names in table_units.items():
+            for unit_name, count in names.items():
+                if count >= 2:
+                    findings.append({"slide": sno, "type": "表の単位の繰り返し",
+                                     "detail": "%d列目で「%s」が%dセルに繰り返されている。単位は表頭に1回だけ置く形が望ましい" % (col, unit_name, count)})
         for group in card_groups.values():
             if len(group) >= cfg.get("style_card_group_min", 3):
                 names = "、".join(e.name for e in group[:8])
@@ -1594,8 +1851,12 @@ def judge_style(slides, cfg, resolver):
         global_findings.append({"slide": None, "type": "塗り色の数",
                                 "detail": "%d色（基準 %d色超）" % (
                                     len(all_colors), cfg.get("style_fill_colors_max", 10))})
+    for role, fonts in font_sets.items():
+        if len(fonts) > 1:
+            global_findings.append({"slide": None, "type": "フォントの種類数と役割分け",
+                                    "detail": "%s側に%d種類（%s）が混在している" % (
+                                        role, len(fonts), "、".join(sorted(fonts)))})
     return global_findings + slide_findings
-
 # ---------------------------------------------------------------- 自動調整（フェーズ2）
 PT_TO_MM = 0.3528
 LINE_HEIGHT = 1.2  # 行高はフォントサイズの1.2倍として推定
