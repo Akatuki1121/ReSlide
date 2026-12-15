@@ -4196,16 +4196,11 @@ def sha256(path):
     return h.hexdigest()
 
 
-def main(argv=None):
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+def build_argument_parser():
     ap = argparse.ArgumentParser(
         description="pptx の見やすさ問題をレポートする（--fix で自動調整、--split でページ分割、--reorder-apply で並び替えも行う）"
     )
-    ap.add_argument("pptx")
+    ap.add_argument("pptx", nargs="?")
     ap.add_argument(
         "--config", default=str(Path(__file__).with_name("reslide_config.json"))
     )
@@ -4256,10 +4251,67 @@ def main(argv=None):
     ap.add_argument(
         "--version", action="version", version="ReSlide %s" % __version__
     )
+    return ap
+
+
+def run_gui_file_picker():
+    """ファイル未指定で GUI を起動したときの、空のファイル選択画面。"""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.title("ReSlide")
+    root.geometry("420x160")
+    root.resizable(False, False)
+
+    tk.Label(
+        root,
+        text="開く PowerPoint ファイルを選択してください。",
+        anchor="w",
+    ).pack(fill="x", padx=20, pady=(28, 16))
+
+    selected = {"path": None}
+
+    def open_file():
+        path = filedialog.askopenfilename(
+            parent=root,
+            title="PowerPoint ファイルを開く",
+            filetypes=[
+                ("PowerPoint ファイル", "*.pptx"),
+                ("すべてのファイル", "*.*"),
+            ],
+        )
+        if path:
+            selected["path"] = path
+            root.quit()
+
+    tk.Button(root, text="ファイルを開く", command=open_file).pack(pady=4)
+    tk.Button(root, text="閉じる", command=root.quit).pack(pady=4)
+    root.protocol("WM_DELETE_WINDOW", root.quit)
+    root.mainloop()
+    root.destroy()
+    return selected["path"]
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    ap = build_argument_parser()
     args = ap.parse_args(argv)
     if args.check_update:
         print(format_update_check_line(check_update()))
         return 0
+    if args.gui and args.pptx is None:
+        selected = run_gui_file_picker()
+        if selected is None:
+            return 0
+        return main([selected, "--gui", "--config", args.config])
+    if args.pptx is None:
+        ap.print_usage(sys.stderr)
+        return 2
     structure_nums = None
     if args.structure_apply is not None:
         try:
