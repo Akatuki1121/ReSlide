@@ -3707,6 +3707,13 @@ def install_gui_exception_logging(root, messagebox):
     threading.excepthook = report_thread_exception
 
 
+def _resource_path(*parts):
+    """同梱ファイルの場所。PyInstaller 実行時は展開先、開発時はこのファイルの隣。"""
+    base = getattr(sys, "_MEIPASS", None)
+    root = Path(base) if base else Path(__file__).resolve().parent
+    return root.joinpath(*parts)
+
+
 def run_gui(src, prs, slides, cfg, resolver):
     """構成の指摘を一覧で見て、選んで修正するウィンドウを開く。
 
@@ -3718,7 +3725,19 @@ def run_gui(src, prs, slides, cfg, resolver):
     テストできる関数（build_structure_rows / apply_gui_selection）に分けてある。
     """
     import tkinter as tk
-    from tkinter import filedialog, messagebox
+    from tkinter import filedialog, messagebox, ttk
+
+    # 見た目の基準（色・余白・文字）。部品ごとにばらけないよう、ここで決める。
+    BG = "#f4f6f9"        # 窓の地
+    PANEL = "#ffffff"     # 一覧と結果の面
+    BORDER = "#d3dae3"    # 面の縁
+    TEXT = "#1c2733"      # 本文
+    MUTED = "#5a6577"     # 補足
+    ACCENT = "#2f5d8f"    # 主なボタンの色
+    FONT = "Yu Gothic UI" if os.name == "nt" else "Hiragino Sans"
+    font_base = (FONT, 10)
+    font_small = (FONT, 9)
+    font_head = (FONT, 11, "bold")
 
     state = {
         "src": src,
@@ -3737,14 +3756,55 @@ def run_gui(src, prs, slides, cfg, resolver):
 
     root = tk.Tk()
     install_gui_exception_logging(root, messagebox)
+    root.geometry("900x680")
+    root.minsize(760, 560)
+    root.configure(bg=BG)
+    try:
+        if os.name == "nt":
+            root.iconbitmap(str(_resource_path("assets", "reslide.ico")))
+        else:
+            root.iconphoto(
+                True, tk.PhotoImage(file=str(_resource_path("assets", "reslide.png")))
+            )
+    except Exception:
+        pass  # アイコンが読めなくても窓は開く
+
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except Exception:
+        pass
+    style.configure(".", font=font_base, background=BG, foreground=TEXT)
+    style.configure("TFrame", background=BG)
+    style.configure("Panel.TFrame", background=PANEL)
+    style.configure("TLabel", background=BG, foreground=TEXT)
+    style.configure("Head.TLabel", font=font_head)
+    style.configure("Muted.TLabel", foreground=MUTED)
+    style.configure("Panel.TLabel", background=PANEL)
+    style.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED,
+                    font=font_small)
+    style.configure("TCheckbutton", background=PANEL, foreground=TEXT)
+    style.configure("Fix.TCheckbutton", background=BG, foreground=TEXT)
+    style.configure("TButton", padding=(12, 5))
+    style.configure(
+        "Accent.TButton",
+        background=ACCENT,
+        foreground="#ffffff",
+        bordercolor=ACCENT,
+        padding=(14, 6),
+    )
+    style.map(
+        "Accent.TButton",
+        background=[("active", "#274e78"), ("disabled", "#a9bccd")],
+        foreground=[("disabled", "#eef2f7")],
+    )
+    style.configure("TScrollbar", background=BG, troughcolor=BG, borderwidth=0)
 
     def refresh_headings():
         if state["src"] is None:
             root.title("ReSlide")
             file_label.configure(text="対象ファイル: （未選択）")
-            count_label.configure(
-                text="「ファイルを開く」から .pptx ファイルを選んでください。"
-            )
+            count_label.configure(text=".pptx ファイルを選んでください。")
         else:
             root.title("ReSlide - %s" % state["src"].name)
             file_label.configure(text="対象ファイル: %s" % state["src"].name)
@@ -3753,78 +3813,124 @@ def run_gui(src, prs, slides, cfg, resolver):
                 % len(state["rows"])
             )
 
-    root.geometry("900x680")
+    file_label = ttk.Label(root, text="", style="Head.TLabel", anchor="w")
+    file_label.pack(fill="x", padx=16, pady=(14, 2))
+    count_label = ttk.Label(root, text="", style="Muted.TLabel", anchor="w")
+    count_label.pack(fill="x", padx=16, pady=(0, 10))
 
-    file_label = tk.Label(root, text="", anchor="w")
-    file_label.pack(fill="x", padx=10, pady=(10, 2))
-    count_label = tk.Label(root, text="", anchor="w")
-    count_label.pack(fill="x", padx=10, pady=(0, 6))
-
-    outer = tk.Frame(root)
-    outer.pack(fill="both", expand=True, padx=10)
-    canvas = tk.Canvas(outer)
-    scrollbar = tk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-    inner = tk.Frame(canvas)
+    outer = tk.Frame(root, bg=PANEL, highlightbackground=BORDER,
+                     highlightthickness=1)
+    outer.pack(fill="both", expand=True, padx=16)
+    canvas = tk.Canvas(outer, bg=PANEL, highlightthickness=0)
+    scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    inner = ttk.Frame(canvas, style="Panel.TFrame")
     inner.bind(
         "<Configure>", lambda _ev: canvas.configure(scrollregion=canvas.bbox("all"))
     )
-    canvas.create_window((0, 0), window=inner, anchor="nw")
+    inner_window = canvas.create_window((0, 0), window=inner, anchor="nw")
+    canvas.bind(
+        "<Configure>",
+        lambda ev: canvas.itemconfigure(inner_window, width=ev.width),
+    )
     canvas.configure(yscrollcommand=scrollbar.set)
     canvas.pack(side="left", fill="both", expand=True)
     scrollbar.pack(side="right", fill="y")
+
+    def render_empty():
+        # 画像アップロードで見かける、破線の枠に「＋」の入口。
+        zone = tk.Canvas(inner, bg=PANEL, highlightthickness=0, height=320,
+                         cursor="hand2")
+        zone.pack(fill="x", padx=24, pady=24)
+
+        def draw(_ev=None):
+            zone.delete("all")
+            w = max(zone.winfo_width(), 200)
+            h = 320
+            zone.create_rectangle(
+                2, 2, w - 2, h - 2, outline="#9db4cc", width=2, dash=(8, 6)
+            )
+            cx, cy = w // 2, h // 2 - 28
+            zone.create_line(cx - 26, cy, cx + 26, cy, fill=ACCENT, width=6,
+                             capstyle="round")
+            zone.create_line(cx, cy - 26, cx, cy + 26, fill=ACCENT, width=6,
+                             capstyle="round")
+            zone.create_text(
+                cx, cy + 58,
+                text=".pptx ファイルを開く",
+                font=(FONT, 12, "bold"), fill=TEXT,
+            )
+            zone.create_text(
+                cx, cy + 86,
+                text="クリックしてファイルを選んでください",
+                font=font_small, fill=MUTED,
+            )
+
+        zone.bind("<Configure>", draw)
+        zone.bind("<Button-1>", lambda _ev: on_open())
 
     def render_rows():
         for child in inner.winfo_children():
             child.destroy()
         state["check_vars"] = []
         if state["src"] is None:
-            tk.Label(
-                inner,
-                text="ファイルが選ばれていません。「ファイルを開く」から選んでください。",
-                anchor="w",
-            ).pack(fill="x")
+            render_empty()
             return
-        for row in state["rows"]:
+        if not state["rows"]:
+            ttk.Label(
+                inner, text="構成の指摘はありません。", style="Panel.TLabel",
+                anchor="w",
+            ).pack(fill="x", padx=16, pady=14)
+            return
+        for index, row in enumerate(state["rows"]):
+            if index:
+                tk.Frame(inner, bg="#e6ebf1", height=1).pack(fill="x", padx=16)
             var = tk.BooleanVar(value=False)
             state["check_vars"].append(var)
-            frame = tk.Frame(inner)
-            frame.pack(fill="x", anchor="w", pady=2)
-            label = "番号%d スライド%d [%s] 「%s」" % (
+            frame = ttk.Frame(inner, style="Panel.TFrame")
+            frame.pack(fill="x", anchor="w", padx=16, pady=8)
+            label = "番号%d　スライド%d　[%s]　「%s」" % (
                 row["no"],
                 row["slide"],
                 row["type"],
                 row["head"],
             )
             if row["fixable"]:
-                cb = tk.Checkbutton(frame, text=label, variable=var, anchor="w")
+                cb = ttk.Checkbutton(frame, text=label, variable=var)
             else:
-                cb = tk.Checkbutton(
+                cb = ttk.Checkbutton(
                     frame,
                     text=label + "（自動修正の対象外）",
                     variable=var,
                     state="disabled",
-                    anchor="w",
                 )
             cb.pack(fill="x", anchor="w")
-            tk.Label(
+            ttk.Label(
                 frame,
                 text=row["detail"],
-                wraplength=840,
+                style="PanelMuted.TLabel",
+                wraplength=800,
                 justify="left",
                 anchor="w",
-                fg="#444444",
-            ).pack(fill="x", padx=(24, 0), anchor="w")
-        if not state["rows"]:
-            tk.Label(inner, text="構成の指摘はありません。", anchor="w").pack(fill="x")
+            ).pack(fill="x", padx=(24, 0), pady=(3, 0), anchor="w")
 
     fix_var = tk.BooleanVar(value=True)
-    fix_check = tk.Checkbutton(
-        root, text="文字の大きさや配置の自動調整も一緒に行う", variable=fix_var
+    fix_check = ttk.Checkbutton(
+        root,
+        text="文字の大きさや配置の自動調整も一緒に行う",
+        variable=fix_var,
+        style="Fix.TCheckbutton",
     )
-    fix_check.pack(anchor="w", padx=10, pady=(8, 0))
+    fix_check.pack(anchor="w", padx=16, pady=(10, 0))
 
-    result_text = tk.Text(root, height=9, wrap="word")
-    result_text.pack(fill="x", padx=10, pady=8)
+    ttk.Label(root, text="結果", style="Muted.TLabel", anchor="w").pack(
+        fill="x", padx=16, pady=(10, 3)
+    )
+    result_text = tk.Text(
+        root, height=5, wrap="word", font=font_small, fg=TEXT, bg=PANEL,
+        relief="flat", highlightbackground=BORDER, highlightthickness=1,
+        padx=10, pady=8,
+    )
+    result_text.pack(fill="x", padx=16)
     result_text.insert("1.0", "まだ保存していません。")
     result_text.configure(state="disabled")
 
@@ -3899,16 +4005,19 @@ def run_gui(src, prs, slides, cfg, resolver):
         fix_check.configure(state="normal")
         show_result("まだ保存していません。")
 
-    buttons = tk.Frame(root)
-    buttons.pack(fill="x", padx=10, pady=(0, 10))
-    open_button = tk.Button(buttons, text="ファイルを開く", command=on_open)
+    buttons = ttk.Frame(root)
+    buttons.pack(fill="x", padx=16, pady=(12, 14))
+    open_button = ttk.Button(buttons, text="ファイルを開く", command=on_open)
     open_button.pack(side="left")
-    apply_button = tk.Button(
-        buttons, text="選択した指摘を修正して保存", command=on_apply
+    apply_button = ttk.Button(
+        buttons,
+        text="選択した指摘を修正して保存",
+        command=on_apply,
+        style="Accent.TButton",
     )
     apply_button.pack(side="left", padx=(8, 0))
-    close_button = tk.Button(buttons, text="閉じる", command=root.destroy)
-    close_button.pack(side="left", padx=8)
+    close_button = ttk.Button(buttons, text="閉じる", command=root.destroy)
+    close_button.pack(side="right")
 
     refresh_headings()
     render_rows()
@@ -3918,13 +4027,15 @@ def run_gui(src, prs, slides, cfg, resolver):
 
     # --- バージョン更新の確認（起動時は裏で確認し、あれば上部にバナーを出す）
     update_state = {"running": False}
-    banner = tk.Frame(root, bg="#fdf3d8")
-    banner_label = tk.Label(banner, text="", bg="#fdf3d8", anchor="w")
-    banner_label.pack(side="left", padx=(8, 4), pady=4)
-    download_button = tk.Button(banner, text="ダウンロード")
-    download_button.pack(side="left", padx=2, pady=4)
-    tk.Button(banner, text="後で", command=banner.pack_forget).pack(
-        side="left", padx=2, pady=4
+    banner = tk.Frame(root, bg="#fdf3d8", highlightbackground="#e3cf9a",
+                      highlightthickness=1)
+    banner_label = tk.Label(banner, text="", bg="#fdf3d8", fg=TEXT,
+                            font=font_base, anchor="w")
+    banner_label.pack(side="left", padx=(10, 6), pady=6)
+    download_button = ttk.Button(banner, text="ダウンロード")
+    download_button.pack(side="left", padx=2, pady=6)
+    ttk.Button(banner, text="後で", command=banner.pack_forget).pack(
+        side="left", padx=2, pady=6
     )
 
     def open_saved_folder(folder):
@@ -4021,7 +4132,7 @@ def run_gui(src, prs, slides, cfg, resolver):
                 command=lambda: webbrowser.open(info["releases_url"]),
             )
         if not banner.winfo_ismapped():
-            banner.pack(fill="x", padx=10, pady=(0, 6), before=count_label)
+            banner.pack(fill="x", padx=16, pady=(0, 10), before=outer)
 
     def on_check_done(result, manual):
         update_state["running"] = False
@@ -4048,9 +4159,9 @@ def run_gui(src, prs, slides, cfg, resolver):
 
         threading.Thread(target=work, daemon=True).start()
 
-    tk.Button(
+    ttk.Button(
         buttons, text="更新を確認", command=lambda: start_update_check(True)
-    ).pack(side="left", padx=8, before=close_button)
+    ).pack(side="right", padx=(0, 8))
 
     if should_auto_check(__version__):
         start_update_check(False)
