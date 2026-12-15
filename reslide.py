@@ -3710,29 +3710,54 @@ def install_gui_exception_logging(root, messagebox):
 def run_gui(src, prs, slides, cfg, resolver):
     """構成の指摘を一覧で見て、選んで修正するウィンドウを開く。
 
+    src が None の場合は、ファイル未選択の空の状態で開き、「ファイルを開く」
+    から対象を選べる（スタートメニュー等から単体で起動した場合）。
+
     tkinter の import はこの関数の中だけに閉じる（表示環境が無い場所でも
     CLI が壊れないように）。一覧データの組み立てと適用処理は、表示なしで
     テストできる関数（build_structure_rows / apply_gui_selection）に分けてある。
     """
     import tkinter as tk
-    from tkinter import messagebox
+    from tkinter import filedialog, messagebox
 
-    structure_findings = judge_structure(slides, cfg, prs.slide_width, prs.slide_height)
-    rows = build_structure_rows(structure_findings)
+    state = {
+        "src": src,
+        "prs": prs,
+        "slides": slides,
+        "resolver": resolver,
+        "structure_findings": [],
+        "rows": [],
+        "check_vars": [],
+    }
+    if slides is not None:
+        state["structure_findings"] = judge_structure(
+            slides, cfg, prs.slide_width, prs.slide_height
+        )
+        state["rows"] = build_structure_rows(state["structure_findings"])
 
     root = tk.Tk()
     install_gui_exception_logging(root, messagebox)
-    root.title("ReSlide - %s" % src.name)
+
+    def refresh_headings():
+        if state["src"] is None:
+            root.title("ReSlide")
+            file_label.configure(text="対象ファイル: （未選択）")
+            count_label.configure(
+                text="「ファイルを開く」から .pptx ファイルを選んでください。"
+            )
+        else:
+            root.title("ReSlide - %s" % state["src"].name)
+            file_label.configure(text="対象ファイル: %s" % state["src"].name)
+            count_label.configure(
+                text="構成の指摘 %d件。直したいものにチェックを入れてください。"
+                % len(state["rows"])
+            )
+
     root.geometry("900x680")
 
-    tk.Label(root, text="対象ファイル: %s" % src.name, anchor="w").pack(
-        fill="x", padx=10, pady=(10, 2)
-    )
-    count_label = tk.Label(
-        root,
-        text="構成の指摘 %d件。直したいものにチェックを入れてください。" % len(rows),
-        anchor="w",
-    )
+    file_label = tk.Label(root, text="", anchor="w")
+    file_label.pack(fill="x", padx=10, pady=(10, 2))
+    count_label = tk.Label(root, text="", anchor="w")
     count_label.pack(fill="x", padx=10, pady=(0, 6))
 
     outer = tk.Frame(root)
@@ -3748,39 +3773,49 @@ def run_gui(src, prs, slides, cfg, resolver):
     canvas.pack(side="left", fill="both", expand=True)
     scrollbar.pack(side="right", fill="y")
 
-    check_vars = []
-    for row in rows:
-        var = tk.BooleanVar(value=False)
-        check_vars.append(var)
-        frame = tk.Frame(inner)
-        frame.pack(fill="x", anchor="w", pady=2)
-        label = "番号%d スライド%d [%s] 「%s」" % (
-            row["no"],
-            row["slide"],
-            row["type"],
-            row["head"],
-        )
-        if row["fixable"]:
-            cb = tk.Checkbutton(frame, text=label, variable=var, anchor="w")
-        else:
-            cb = tk.Checkbutton(
-                frame,
-                text=label + "（自動修正の対象外）",
-                variable=var,
-                state="disabled",
+    def render_rows():
+        for child in inner.winfo_children():
+            child.destroy()
+        state["check_vars"] = []
+        if state["src"] is None:
+            tk.Label(
+                inner,
+                text="ファイルが選ばれていません。「ファイルを開く」から選んでください。",
                 anchor="w",
+            ).pack(fill="x")
+            return
+        for row in state["rows"]:
+            var = tk.BooleanVar(value=False)
+            state["check_vars"].append(var)
+            frame = tk.Frame(inner)
+            frame.pack(fill="x", anchor="w", pady=2)
+            label = "番号%d スライド%d [%s] 「%s」" % (
+                row["no"],
+                row["slide"],
+                row["type"],
+                row["head"],
             )
-        cb.pack(fill="x", anchor="w")
-        tk.Label(
-            frame,
-            text=row["detail"],
-            wraplength=840,
-            justify="left",
-            anchor="w",
-            fg="#444444",
-        ).pack(fill="x", padx=(24, 0), anchor="w")
-    if not rows:
-        tk.Label(inner, text="構成の指摘はありません。", anchor="w").pack(fill="x")
+            if row["fixable"]:
+                cb = tk.Checkbutton(frame, text=label, variable=var, anchor="w")
+            else:
+                cb = tk.Checkbutton(
+                    frame,
+                    text=label + "（自動修正の対象外）",
+                    variable=var,
+                    state="disabled",
+                    anchor="w",
+                )
+            cb.pack(fill="x", anchor="w")
+            tk.Label(
+                frame,
+                text=row["detail"],
+                wraplength=840,
+                justify="left",
+                anchor="w",
+                fg="#444444",
+            ).pack(fill="x", padx=(24, 0), anchor="w")
+        if not state["rows"]:
+            tk.Label(inner, text="構成の指摘はありません。", anchor="w").pack(fill="x")
 
     fix_var = tk.BooleanVar(value=True)
     fix_check = tk.Checkbutton(
@@ -3800,20 +3835,24 @@ def run_gui(src, prs, slides, cfg, resolver):
         result_text.configure(state="disabled")
 
     def on_apply():
-        checked = [row["no"] for row, var in zip(rows, check_vars) if var.get()]
+        checked = [
+            row["no"]
+            for row, var in zip(state["rows"], state["check_vars"])
+            if var.get()
+        ]
         if not checked and not fix_var.get():
             show_result("修正する指摘が選ばれていません。")
             return
         changes, results = apply_gui_selection(
-            prs,
-            slides,
+            state["prs"],
+            state["slides"],
             cfg,
-            resolver,
-            structure_findings,
+            state["resolver"],
+            state["structure_findings"],
             checked,
             fix_var.get(),
         )
-        out_pptx, out_md = save_gui_result(src, prs, changes, results)
+        out_pptx, out_md = save_gui_result(state["src"], state["prs"], changes, results)
         show_result(
             "\n".join(
                 [
@@ -3828,14 +3867,54 @@ def run_gui(src, prs, slides, cfg, resolver):
         apply_button.configure(state="disabled")
         fix_check.configure(state="disabled")
 
+    def on_open():
+        chosen = filedialog.askopenfilename(
+            title="対象の .pptx ファイルを選ぶ",
+            filetypes=[("PowerPoint ファイル", "*.pptx")],
+        )
+        if not chosen:
+            return
+        try:
+            new_src = Path(chosen)
+            new_prs = Presentation(str(new_src))
+            new_resolver = Resolver(new_prs)
+            new_slides = read_presentation(new_prs, new_resolver)
+            new_findings = judge_structure(
+                new_slides, cfg, new_prs.slide_width, new_prs.slide_height
+            )
+        except Exception as exc:
+            messagebox.showerror(
+                "ファイルを開く", "ファイルを開けませんでした。\n%s" % exc
+            )
+            return
+        state["src"] = new_src
+        state["prs"] = new_prs
+        state["slides"] = new_slides
+        state["resolver"] = new_resolver
+        state["structure_findings"] = new_findings
+        state["rows"] = build_structure_rows(new_findings)
+        refresh_headings()
+        render_rows()
+        apply_button.configure(state="normal")
+        fix_check.configure(state="normal")
+        show_result("まだ保存していません。")
+
     buttons = tk.Frame(root)
     buttons.pack(fill="x", padx=10, pady=(0, 10))
+    open_button = tk.Button(buttons, text="ファイルを開く", command=on_open)
+    open_button.pack(side="left")
     apply_button = tk.Button(
         buttons, text="選択した指摘を修正して保存", command=on_apply
     )
-    apply_button.pack(side="left")
+    apply_button.pack(side="left", padx=(8, 0))
     close_button = tk.Button(buttons, text="閉じる", command=root.destroy)
     close_button.pack(side="left", padx=8)
+
+    refresh_headings()
+    render_rows()
+    if state["src"] is None:
+        apply_button.configure(state="disabled")
+        fix_check.configure(state="disabled")
 
     # --- バージョン更新の確認（起動時は裏で確認し、あれば上部にバナーを出す）
     update_state = {"running": False}
@@ -4205,7 +4284,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         description="pptx の見やすさ問題をレポートする（--fix で自動調整、--split でページ分割、--reorder-apply で並び替えも行う）"
     )
-    ap.add_argument("pptx")
+    ap.add_argument(
+        "pptx",
+        nargs="?",
+        help="対象の .pptx ファイル（--gui 単体と --check-update 単体では不要）",
+    )
     ap.add_argument(
         "--config", default=str(Path(__file__).with_name("reslide_config.json"))
     )
@@ -4260,6 +4343,16 @@ def main(argv=None):
     if args.check_update:
         print(format_update_check_line(check_update()))
         return 0
+    if not args.pptx:
+        if args.gui:
+            cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+            return run_gui(None, None, None, cfg, None)
+        ap.print_usage(sys.stderr)
+        print(
+            "%s: error: the following arguments are required: pptx" % ap.prog,
+            file=sys.stderr,
+        )
+        return 2
     structure_nums = None
     if args.structure_apply is not None:
         try:
