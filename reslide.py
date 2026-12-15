@@ -1619,11 +1619,47 @@ def _style_effective_font(resolver, shape, run_el, run_text=""):
     return None
 
 
-def _style_is_heading(elem, sizes, median_size, cfg):
-    if elem.ph_type in cfg["title_placeholder_types"]:
+def _style_is_bullet_paragraph(paragraph):
+    """箇条書き段落を見出し候補から除外する。"""
+    text = paragraph["text"].strip()
+    if re.match(r"^[・•●○▪▫‣⁃◦∙]", text):
         return True
-    return bool(sizes and median_size is not None
-                and max(sizes) >= median_size + cfg.get("heading_margin_pt", 2))
+    run_els = paragraph["run_els"]
+    if not run_els:
+        return False
+    p_el = run_els[0][0].getparent()
+    ppr = p_el.find("a:pPr", NS) if p_el is not None else None
+    return bool(ppr is not None and (
+        ppr.find("a:buChar", NS) is not None
+        or ppr.find("a:buAutoNum", NS) is not None
+    ))
+
+
+def _style_heading_paragraph(elem, resolver):
+    """_split_heading が選んだ要素から、最大サイズの非箇条書き段落を返す。"""
+    if elem is None:
+        return None
+    target_size = _max_size(elem)
+    candidates = []
+    for unit in elem.units:
+        for paragraph in unit.paragraphs:
+            if not paragraph["text"].strip() or _style_is_bullet_paragraph(paragraph):
+                continue
+            sizes = [
+                size * unit.scale
+                for (_n, _size, _src), (run_el, _text) in zip(
+                    paragraph["runs"], paragraph["run_els"]
+                )
+                for size in [_style_effective_size(resolver, elem.shape, run_el)]
+                if size is not None
+            ]
+            candidates.append((paragraph, max(sizes) if sizes else None))
+    if target_size is None:
+        return candidates[0][0] if candidates else None
+    for paragraph, size in candidates:
+        if size is not None and abs(size - target_size) < 0.01:
+            return paragraph
+    return None
 
 
 def _style_luminance(rgb):
@@ -1737,28 +1773,13 @@ def judge_style(slides, cfg, resolver):
     heading_punctuation_re = re.compile(r"[。、，．！？!?：:；;]")
     arrow_re = re.compile(r"[↗↘↖↙⇒⇗⇘⇖⇙⇨⇦⇧⇩↔⇔⇐⇑⇓]")
     total_chars = total_bold_chars = 0
-    all_colors, all_sizes, element_sizes = set(), [], {}
+    all_colors = set()
     font_sets = {"見出し": set(), "本文": set()}
-
-    for elems in slides:
-        for e in elems:
-            sizes = []
-            for unit in e.units:
-                for p in unit.paragraphs:
-                    for (_n, _size, _src), (run_el, _txt) in zip(p["runs"], p["run_els"]):
-                        size = _style_effective_size(resolver, e.shape, run_el)
-                        if size is not None:
-                            sizes.append(size * unit.scale)
-            element_sizes[id(e)] = sizes
-            all_sizes.extend(sizes)
-    sorted_sizes = sorted(all_sizes)
-    median_size = (
-        (sorted_sizes[(len(sorted_sizes) - 1) // 2] + sorted_sizes[len(sorted_sizes) // 2]) / 2.0
-        if sorted_sizes else None
-    )
 
     for sno, elems in enumerate(slides, 1):
         findings, card_groups, table_units = [], {}, {}
+        heading_elem = _split_heading(elems, cfg)
+        heading_paragraph = _style_heading_paragraph(heading_elem, resolver)
         for e in elems:
             if e.shape is not None:
                 try:
@@ -1793,18 +1814,21 @@ def judge_style(slides, cfg, resolver):
                         n_series = 0
                     findings.append({"slide": sno, "type": "グラフの系列数",
                                      "detail": "「%s」: %d系列" % (e.name, n_series)})
-            is_heading = _style_is_heading(e, element_sizes[id(e)], median_size, cfg)
             for unit in e.units:
-                text_value = unit.text.strip()
-                if text_value and is_heading:
-                    if heading_punctuation_re.search(text_value):
-                        findings.append({"slide": sno, "type": "見出しの句読点",
-                                         "detail": "「%s」: 見出しは、この資料の見出しの決まり方に合わせ、句読点を含めない形が望ましい" % text_value[:30]})
-                    heading_length = len(text_value.replace("\n", ""))
-                    if heading_length > 20:
-                        findings.append({"slide": sno, "type": "見出しの長さ",
-                                         "detail": "%d字: この資料の見出しの長さに対して長め（20字以内が目安）" % heading_length})
+                unit_text_value = unit.text.strip()
                 for p in unit.paragraphs:
+                    is_heading_paragraph = (
+                        e is heading_elem and p is heading_paragraph
+                    )
+                    text_value = p["text"].strip()
+                    if text_value and is_heading_paragraph:
+                        if heading_punctuation_re.search(text_value):
+                            findings.append({"slide": sno, "type": "見出しの句読点",
+                                             "detail": "「%s」: 見出しは、この資料の見出しの決まり方に合わせ、句読点を含めない形が望ましい" % text_value[:30]})
+                        heading_length = len(text_value.replace("\n", ""))
+                        if heading_length > 20:
+                            findings.append({"slide": sno, "type": "見出しの長さ",
+                                             "detail": "%d字: この資料の見出しの長さに対して長め（20字以内が目安）" % heading_length})
                     for (n, _size, _src), (run_el, run_text) in zip(p["runs"], p["run_els"]):
                         total_chars += n
                         if _style_effective_bold(resolver, e.shape, run_el):
@@ -1825,10 +1849,10 @@ def judge_style(slides, cfg, resolver):
                         if e.shape is not None:
                             font = _style_effective_font(resolver, e.shape, run_el, run_text)
                             if font:
-                                font_sets["見出し" if is_heading else "本文"].add(font)
-                if text_value and len(text_value) <= cfg.get("style_english_max_chars", 20) and english_re.fullmatch(text_value):
+                                font_sets["見出し" if is_heading_paragraph else "本文"].add(font)
+                if unit_text_value and len(unit_text_value) <= cfg.get("style_english_max_chars", 20) and english_re.fullmatch(unit_text_value):
                     findings.append({"slide": sno, "type": "短い英字のみの要素",
-                                     "detail": "「%s」" % text_value[:30]})
+                                     "detail": "「%s」" % unit_text_value[:30]})
         for col, names in table_units.items():
             for unit_name, count in names.items():
                 if count >= 2:

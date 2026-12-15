@@ -286,5 +286,54 @@ class StyleFeatureTests(unittest.TestCase):
         self.assertFalse(any(f["type"] == "見出しの長さ" for f in findings))
 
 
+    def test_16_heading_checks_only_the_heading_paragraph_in_a_shared_textbox(self):
+        prs, slide = self.make_presentation()
+        elem = add_text_elem(prs, slide, "mixed-heading-body", 10, 10, text="小見出し")
+        heading_run = elem.shape.text_frame.paragraphs[0].runs[0]
+        heading_run.font.size = Pt(24)
+        heading_run._r.get_or_add_rPr().append(
+            parse_xml("<a:ea %s typeface='見出し書体'/>" % nsdecls("a")))
+        body_paragraph = elem.shape.text_frame.add_paragraph()
+        body_paragraph.text = "本文の長い説明文です。句読点も含み、二十字を大きく超えています。"
+        for run in body_paragraph.runs:
+            run.font.size = Pt(12)
+            run._r.get_or_add_rPr().append(
+                parse_xml("<a:ea %s typeface='本文書体A'/>" % nsdecls("a")))
+        elem.units = [reslide.read_text_unit(
+            reslide.Resolver(prs), elem.shape,
+            elem.shape._element.find("p:txBody", reslide.NS),
+            "", elem.shape.width, elem.shape.height
+        )]
+        body2 = add_text_elem(prs, slide, "body-font-extra", 10, 40, text="本文")
+        body2.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:ea %s typeface='本文書体B'/>" % nsdecls("a")))
+        body2.units = [reslide.read_text_unit(
+            reslide.Resolver(prs), body2.shape,
+            body2.shape._element.find("p:txBody", reslide.NS),
+            "", body2.shape.width, body2.shape.height
+        )]
+        findings = reslide.judge_style([[elem, body2]], CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] in ("見出しの句読点", "見出しの長さ")
+                             for f in findings))
+        font_findings = [f for f in findings if f["type"] == "フォントの種類数と役割分け"]
+        self.assertEqual(len(font_findings), 1)
+        self.assertIn("本文側", font_findings[0]["detail"])
+        self.assertNotIn("見出し側", font_findings[0]["detail"])
+
+    def test_17_bullet_paragraph_is_not_selected_as_a_heading(self):
+        prs, slide = self.make_presentation()
+        bullet = add_text_elem(prs, slide, "bullet", 10, 10, text="・上限： 5,000円")
+        bullet.shape.text_frame.paragraphs[0].runs[0].font.size = Pt(24)
+        bullet.units = [reslide.read_text_unit(
+            reslide.Resolver(prs), bullet.shape,
+            bullet.shape._element.find("p:txBody", reslide.NS),
+            "", bullet.shape.width, bullet.shape.height
+        )]
+        findings = reslide.judge_style([[bullet]], CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] in ("見出しの句読点", "見出しの長さ")
+                             for f in findings))
+
+
+
 if __name__ == "__main__":
     unittest.main()
