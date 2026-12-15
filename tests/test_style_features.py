@@ -202,5 +202,154 @@ class StyleFeatureTests(unittest.TestCase):
         self.assertIn("効果 1件", report)
 
 
+    def test_10_heading_punctuation_and_twenty_character_limit(self):
+        prs, slide = self.make_presentation()
+        exact = add_text_elem(prs, slide, "heading20", 10, 10, text="あ" * 20)
+        exact.ph_type = "TITLE"
+        exact_run = exact.shape.text_frame.paragraphs[0].runs[0]._r
+        exact_run.find("a:rPr", reslide.NS).attrib.pop("sz", None)
+        exact_run.getparent().append(parse_xml("<a:endParaRPr %s sz='2600'/>" % nsdecls("a")))
+        self.assertEqual(reslide._style_effective_size(reslide.Resolver(prs), exact.shape, exact_run), 26)
+        punctuation = add_text_elem(prs, slide, "heading-punctuation", 10, 30, text="見出しです！")
+        punctuation.ph_type = "TITLE"
+        findings = reslide.judge_style([[exact, punctuation]], CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] == "見出しの長さ" for f in findings))
+        self.assertTrue(any(f["type"] == "見出しの句読点" for f in findings))
+        long_heading = add_text_elem(prs, slide, "heading21", 10, 50, text="あ" * 21)
+        long_heading.ph_type = "TITLE"
+        findings = reslide.judge_style([[long_heading]], CFG, reslide.Resolver(prs))
+        self.assertTrue(any(f["type"] == "見出しの長さ" for f in findings))
+
+    def test_11_arrow_glyph_excludes_right_arrow(self):
+        prs, slide = self.make_presentation()
+        ordinary = add_text_elem(prs, slide, "ordinary-arrow", 10, 10, text="手順A → 手順B")
+        diagonal = add_text_elem(prs, slide, "diagonal-arrow", 10, 30, text="結果 ↗")
+        findings = reslide.judge_style([[ordinary, diagonal]], CFG, reslide.Resolver(prs))
+        arrow_findings = [f for f in findings if f["type"] == "矢印の文字記号代用"]
+        self.assertEqual(len(arrow_findings), 1)
+        self.assertIn("↗", arrow_findings[0]["detail"])
+
+    def test_12_font_families_are_separated_by_heading_and_body(self):
+        prs, slide = self.make_presentation()
+        heading = add_text_elem(prs, slide, "heading-font", 10, 10, text="見出し")
+        heading.ph_type = "TITLE"
+        heading.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='見出し書体A'/>" % nsdecls("a")))
+        body = add_text_elem(prs, slide, "body-font", 10, 30, text="本文")
+        body.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='本文書体A'/>" % nsdecls("a")))
+        body2 = add_text_elem(prs, slide, "body-font2", 10, 50, text="本文2")
+        body2.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='本文書体B'/>" % nsdecls("a")))
+        findings = reslide.judge_style([[heading, body, body2]], CFG, reslide.Resolver(prs))
+        font_findings = [f for f in findings if f["type"] == "フォントの種類数と役割分け"]
+        self.assertEqual(len(font_findings), 1)
+        self.assertIn("本文側", font_findings[0]["detail"])
+        default_run = body.shape.text_frame.paragraphs[0].runs[0]._r
+        self.assertTrue(reslide._style_effective_font(reslide.Resolver(prs), body.shape, default_run, "本文"))
+
+    def test_13_highlight_contrast_requires_highlight_and_low_ratio(self):
+        prs, slide = self.make_presentation()
+        highlighted = add_text_elem(prs, slide, "highlighted", 10, 10, text="強調")
+        run = highlighted.shape.text_frame.paragraphs[0].runs[0]._r
+        rpr = run.get_or_add_rPr()
+        rpr.append(parse_xml("<a:highlight %s><a:srgbClr val='FFFF00'/></a:highlight>" % nsdecls("a")))
+        rpr.append(parse_xml("<a:solidFill %s><a:srgbClr val='FFFFFF'/></a:solidFill>" % nsdecls("a")))
+        plain = add_text_elem(prs, slide, "plain", 10, 30, text="通常")
+        findings = reslide.judge_style([[highlighted, plain]], CFG, reslide.Resolver(prs))
+        self.assertEqual(sum(f["type"] == "マーカー強調のコントラスト" for f in findings), 1)
+        self.assertIsNone(reslide._style_highlight_rgb(plain.shape.text_frame.paragraphs[0].runs[0]._r))
+
+    def test_14_table_repeated_units_are_reported_per_column(self):
+        prs, slide = self.make_presentation()
+        shape = slide.shapes.add_table(2, 1, 0, 0, 1000000, 1000000)
+        shape.table.cell(0, 0).text = "100円"
+        shape.table.cell(1, 0).text = "200円"
+        resolver = reslide.Resolver(prs)
+        elem = reslide.Elem(1, "表", "単位表", shape.left, shape.top, shape.width, shape.height)
+        elem.shape = shape
+        for ri, row in enumerate(shape.table.rows):
+            cell = row.cells[0]
+            unit = reslide.read_text_unit(resolver, shape, cell._tc.find("a:txBody", reslide.NS),
+                                          "セル(%d行1列)" % (ri + 1))
+            elem.units.append(unit)
+        findings = reslide.judge_style([[elem]], CFG, resolver)
+        repeated = [f for f in findings if f["type"] == "表の単位の繰り返し"]
+        self.assertEqual(len(repeated), 1)
+        self.assertIn("表頭に1回だけ", repeated[0]["detail"])
+
+    def test_15_heading_twenty_characters_is_not_flagged(self):
+        prs, slide = self.make_presentation()
+        elem = add_text_elem(prs, slide, "exact-heading", 10, 10, text="見" * 20)
+        elem.ph_type = "TITLE"
+        findings = reslide.judge_style([[elem]], CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] == "見出しの長さ" for f in findings))
+
+
+    def test_16_heading_checks_only_the_heading_paragraph_in_a_shared_textbox(self):
+        prs, slide = self.make_presentation()
+        elem = add_text_elem(prs, slide, "mixed-heading-body", 10, 10, text="小見出し")
+        heading_run = elem.shape.text_frame.paragraphs[0].runs[0]
+        heading_run.font.size = Pt(24)
+        heading_run._r.get_or_add_rPr().append(
+            parse_xml("<a:ea %s typeface='見出し書体'/>" % nsdecls("a")))
+        body_paragraph = elem.shape.text_frame.add_paragraph()
+        body_paragraph.text = "本文の長い説明文です。句読点も含み、二十字を大きく超えています。"
+        for run in body_paragraph.runs:
+            run.font.size = Pt(12)
+            run._r.get_or_add_rPr().append(
+                parse_xml("<a:ea %s typeface='本文書体A'/>" % nsdecls("a")))
+        elem.units = [reslide.read_text_unit(
+            reslide.Resolver(prs), elem.shape,
+            elem.shape._element.find("p:txBody", reslide.NS),
+            "", elem.shape.width, elem.shape.height
+        )]
+        body2 = add_text_elem(prs, slide, "body-font-extra", 10, 40, text="本文")
+        body2.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:ea %s typeface='本文書体B'/>" % nsdecls("a")))
+        body2.units = [reslide.read_text_unit(
+            reslide.Resolver(prs), body2.shape,
+            body2.shape._element.find("p:txBody", reslide.NS),
+            "", body2.shape.width, body2.shape.height
+        )]
+        findings = reslide.judge_style([[elem, body2]], CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] in ("見出しの句読点", "見出しの長さ")
+                             for f in findings))
+        font_findings = [f for f in findings if f["type"] == "フォントの種類数と役割分け"]
+        self.assertEqual(len(font_findings), 1)
+        self.assertIn("本文側", font_findings[0]["detail"])
+        self.assertNotIn("見出し側", font_findings[0]["detail"])
+
+    def test_18_multiple_title_placeholders_are_all_heading_fonts(self):
+        prs, slide = self.make_presentation()
+        first = add_text_elem(prs, slide, "title-one", 10, 10, text="一つ目")
+        first.ph_type = "TITLE"
+        first.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='見出し書体A'/>" % nsdecls("a")))
+        second = add_text_elem(prs, slide, "title-two", 10, 30, text="二つ目")
+        second.ph_type = "TITLE"
+        second.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='見出し書体B'/>" % nsdecls("a")))
+        findings = reslide.judge_style([[first, second]], CFG, reslide.Resolver(prs))
+        font_findings = [f for f in findings if f["type"] == "フォントの種類数と役割分け"]
+        self.assertEqual(len(font_findings), 1)
+        self.assertIn("見出し側", font_findings[0]["detail"])
+        self.assertNotIn("本文側", font_findings[0]["detail"])
+
+    def test_17_bullet_paragraph_is_not_selected_as_a_heading(self):
+        prs, slide = self.make_presentation()
+        bullet = add_text_elem(prs, slide, "bullet", 10, 10, text="・上限： 5,000円")
+        bullet.shape.text_frame.paragraphs[0].runs[0].font.size = Pt(24)
+        bullet.units = [reslide.read_text_unit(
+            reslide.Resolver(prs), bullet.shape,
+            bullet.shape._element.find("p:txBody", reslide.NS),
+            "", bullet.shape.width, bullet.shape.height
+        )]
+        findings = reslide.judge_style([[bullet]], CFG, reslide.Resolver(prs))
+        self.assertFalse(any(f["type"] in ("見出しの句読点", "見出しの長さ")
+                             for f in findings))
+
+
+
 if __name__ == "__main__":
     unittest.main()
