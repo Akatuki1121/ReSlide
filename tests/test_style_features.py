@@ -320,6 +320,22 @@ class StyleFeatureTests(unittest.TestCase):
         self.assertIn("本文側", font_findings[0]["detail"])
         self.assertNotIn("見出し側", font_findings[0]["detail"])
 
+    def test_18_multiple_title_placeholders_are_all_heading_fonts(self):
+        prs, slide = self.make_presentation()
+        first = add_text_elem(prs, slide, "title-one", 10, 10, text="一つ目")
+        first.ph_type = "TITLE"
+        first.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='見出し書体A'/>" % nsdecls("a")))
+        second = add_text_elem(prs, slide, "title-two", 10, 30, text="二つ目")
+        second.ph_type = "TITLE"
+        second.shape.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr().append(
+            parse_xml("<a:latin %s typeface='見出し書体B'/>" % nsdecls("a")))
+        findings = reslide.judge_style([[first, second]], CFG, reslide.Resolver(prs))
+        font_findings = [f for f in findings if f["type"] == "フォントの種類数と役割分け"]
+        self.assertEqual(len(font_findings), 1)
+        self.assertIn("見出し側", font_findings[0]["detail"])
+        self.assertNotIn("本文側", font_findings[0]["detail"])
+
     def test_17_bullet_paragraph_is_not_selected_as_a_heading(self):
         prs, slide = self.make_presentation()
         bullet = add_text_elem(prs, slide, "bullet", 10, 10, text="・上限： 5,000円")

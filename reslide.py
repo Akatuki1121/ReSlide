@@ -1635,8 +1635,20 @@ def _style_is_bullet_paragraph(paragraph):
     ))
 
 
+def _style_heading_elements(elems, cfg):
+    """タイトル系プレースホルダをすべて返し、無ければ _split_heading の1要素を返す。"""
+    title_elements = [
+        elem for elem in elems
+        if elem.has_text and elem.ph_type in cfg["title_placeholder_types"]
+    ]
+    if title_elements:
+        return title_elements
+    selected = _split_heading(elems, cfg)
+    return [selected] if selected is not None else []
+
+
 def _style_heading_paragraph(elem, resolver):
-    """_split_heading が選んだ要素から、最大サイズの非箇条書き段落を返す。"""
+    """見出し要素から、最大サイズの非箇条書き段落を返す。"""
     if elem is None:
         return None
     target_size = _max_size(elem)
@@ -1778,8 +1790,11 @@ def judge_style(slides, cfg, resolver):
 
     for sno, elems in enumerate(slides, 1):
         findings, card_groups, table_units = [], {}, {}
-        heading_elem = _split_heading(elems, cfg)
-        heading_paragraph = _style_heading_paragraph(heading_elem, resolver)
+        heading_elements = _style_heading_elements(elems, cfg)
+        heading_paragraphs = {
+            id(elem): _style_heading_paragraph(elem, resolver)
+            for elem in heading_elements
+        }
         for e in elems:
             if e.shape is not None:
                 try:
@@ -1818,7 +1833,8 @@ def judge_style(slides, cfg, resolver):
                 unit_text_value = unit.text.strip()
                 for p in unit.paragraphs:
                     is_heading_paragraph = (
-                        e is heading_elem and p is heading_paragraph
+                        id(e) in heading_paragraphs
+                        and p is heading_paragraphs[id(e)]
                     )
                     text_value = p["text"].strip()
                     if text_value and is_heading_paragraph:
