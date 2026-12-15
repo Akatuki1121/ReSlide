@@ -9,6 +9,7 @@ on:
       - "更新の負担軽減"
       - "デザイン判定の追加"
       - "GUI単体起動の修正"
+      - "GUIの見た目整え"
   pull_request:
     branches:
       - main
