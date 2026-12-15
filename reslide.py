@@ -4310,8 +4310,7 @@ def main(argv=None):
             return 0
         return main([selected, "--gui", "--config", args.config])
     if args.pptx is None:
-        ap.print_usage(sys.stderr)
-        return 2
+        ap.error("the following arguments are required: pptx")
     structure_nums = None
     if args.structure_apply is not None:
         try:
