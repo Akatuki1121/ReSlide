@@ -7,6 +7,7 @@ on:
       - "MSI化"
       - "Mac対応"
       - "更新の負担軽減"
+      - "デザイン判定の追加"
   pull_request:
     branches:
       - main
