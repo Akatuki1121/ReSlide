@@ -4286,9 +4286,16 @@ def run_gui(src, prs, slides, cfg, resolver):
         language = resolve_gui_language(state["language_setting"])
         strings = load_gui_strings(language)
         language_button.configure(text=language_button_text())
-        refresh_headings()
+        selected_numbers = {
+            row["no"]
+            for row, var in zip(state["rows"], state["check_vars"])
+            if var.get()
+        }
         state["rows"] = build_structure_rows(state["structure_findings"], language, strings)
+        refresh_headings()
         render_rows()
+        for row, var in zip(state["rows"], state["check_vars"]):
+            var.set(row["no"] in selected_numbers)
         fix_check.configure(text=tr("Window_Fix_Check"))
         apply_button.configure(text=tr("Button_Apply"))
         open_button.configure(text=tr("Common_Open"))

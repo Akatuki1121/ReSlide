@@ -33,7 +33,7 @@
   "Finding_Type_Footnote": "長い注釈",
   "Finding_Detail_Repeat": "「{0}」という短い文が、このスライドの {1} 個の要素に繰り返し出ています（{2}）。",
   "Finding_Detail_Orphan": "段落（全 {0} 文字）の折り返しを推定すると、最後の行が「{1}」の {2} 文字だけになります。",
-  "Finding_Detail_Color": "{0}に並んだ {1} 個の要素のうち、この要素だけ塗りの色が違います。",
+  "Finding_Detail_Color": "{0}に並んだ {1} 個の要素のうち、この要素だけ塗りの色が違います（この要素 #{2} / 他の要素 #{3}）。",
   "Finding_Detail_Footnote": "スライド下端に、最小 {0:.1f}pt（本文の下限 {1}pt 未満）で {2} 文字の文があります。",
   "Finding_NotFixable": "（自動修正の対象外）",
   "Dialog_File_Title": "対象の .pptx ファイルを選ぶ",
