@@ -1,5 +1,7 @@
 # ReSlide
 
+**日本語** | [English](./README.en.md)
+
 既存のPowerPointスライドを読み取り、文字のサイズや配置を実際に調整して見やすく整えるツールです。ときにはページの追加や分割、並び替えも行います。
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/sousei_1121)
