@@ -1085,6 +1085,8 @@ def _structure_repeats(elems, cfg, body_median):
                 "head": t,
                 "detail": "「%s」という短い文が、このスライドの %d 個の要素に繰り返し出ている（%s）。共通の見出しとしてまとめられないか"
                 % (t, len(found), names),
+                "detail_en": "“%s” appears in %d elements on this slide (%s). Consider using a shared heading."
+                % (t, len(found), ", ".join(e.name for e, _u in found.values())),
             }
         )
     return out
@@ -1170,6 +1172,8 @@ def _structure_orphans(elems, cfg, body_median):
                         "head": u.text[:24].replace("\n", " "),
                         "detail": "段落（全 %d 文字）の折り返しを推定すると、最後の行が「%s」の %d 文字だけになる"
                         % (total, orphan, counts[-1]),
+                        "detail_en": "Estimated wrapping leaves only %d characters (“%s”) on the final line of a %d-character paragraph."
+                        % (counts[-1], orphan, total),
                     }
                 )
                 break  # ユニットごとに最初の該当段落で1件
@@ -1265,6 +1269,10 @@ def _structure_color_mismatch(elems, cfg):
                 "elem": odd_e,
                 "label": unit.label if unit else "",
                 "head": odd_e.text[:24].replace("\n", " "),
+                "detail_en": "Of %d items aligned %s, this is the only one with a different fill (#%02X%02X%02X vs. #%02X%02X%02X)."
+                % (len(group), "horizontally" if axis == "row" else "vertically",
+                    odd_color[0], odd_color[1], odd_color[2],
+                    main_color[0], main_color[1], main_color[2]),
                 "detail": "%sに並んだ %d 個の要素のうち、この要素だけ塗りの色が違う（この要素 #%02X%02X%02X / 他の %d 個は #%02X%02X%02X）"
                 % (
                     "横" if axis == "row" else "縦",
@@ -1308,6 +1316,8 @@ def _structure_footnotes(elems, cfg, slide_h):
                     "head": u.text[:24].replace("\n", " "),
                     "detail": "スライドの下端に、最小 %.1fpt（本文の下限 %gpt 未満）で %d 文字の文がある。この長さの文は、小さい文字のままでは読みにくい"
                     % (size, floor, n),
+                    "detail_en": "A %d-character note near the bottom uses %.1f pt text (below the %g pt body minimum)."
+                    % (n, size, floor),
                 }
             )
     return out
@@ -3570,23 +3580,25 @@ def download_update_zip(url, dest_dir=None, progress=None):
 
 
 # ---------------------------------------------------------------- GUI（--gui）
-def build_structure_rows(structure_findings):
-    """GUI の一覧に表示する行データを、レポートと同じ番号・順序で返す。
-
-    修正できるか（fixable）は種類で決まる。長い注釈は自動修正の対象外。
-    """
+def build_structure_rows(structure_findings, language="ja", strings=None):
+    """GUI の一覧に表示する行データを、レポートと同じ番号・順序で返す。"""
     rows = []
+    type_keys = {
+        "見出しの繰り返し": "Finding_Type_Repeat",
+        "改行の孤立": "Finding_Type_Orphan",
+        "色の不揃い": "Finding_Type_Color",
+        "長い注釈": "Finding_Type_Footnote",
+    }
     for no, sno, f in _structure_numbered(structure_findings):
-        rows.append(
-            {
-                "no": no,
-                "slide": sno,
-                "type": f["type"],
-                "head": f["head"],
-                "detail": f["detail"],
-                "fixable": f["type"] != "長い注釈",
-            }
-        )
+        detail = f.get("detail_en", f["detail"]) if language == "en" else f["detail"]
+        rows.append({
+            "no": no,
+            "slide": sno,
+            "type": strings.get(type_keys.get(f["type"]), f["type"]) if language == "en" and strings else f["type"],
+            "head": f["head"],
+            "detail": detail,
+            "fixable": f["type"] != "長い注釈",
+        })
     return rows
 
 
@@ -3622,24 +3634,40 @@ def save_gui_result(src, prs, changes, structure_results):
     return out_pptx, out_md
 
 
-def structure_results_summary(results):
-    """構成の修正結果の要約（件数と1件ごとの結果）をテキストで返す。GUI の表示用。"""
+def structure_results_summary(results, translate=None):
+    """構成の修正結果の要約を返す。"""
     if not results:
-        return "構成の指摘の修正: 指定なし"
+        return translate("Result_Structure_None") if translate else "構成の指摘の修正: 指定なし"
     n_ok = sum(1 for r in results if r["status"] == "適用")
     n_gone = sum(1 for r in results if r["status"] == "解消済み")
     n_fail = sum(1 for r in results if r["status"] == "未解消")
     n_na = sum(1 for r in results if r["status"] == "対象外")
-    L = [
-        "構成の指摘の修正: %d件を指定（修正した %d件 / すでに解消していた %d件 / 解消できなかった %d件 / 対象外 %d件）"
-        % (len(results), n_ok, n_gone, n_fail, n_na)
-    ]
+    if not translate:
+        lines = [
+            "構成の指摘の修正: %d件を指定（修正した %d件 / すでに解消していた %d件 / 解消できなかった %d件 / 対象外 %d件）"
+            % (len(results), n_ok, n_gone, n_fail, n_na)
+        ]
+        for r in results:
+            lines.append("- 番号%d [%s] スライド%d: %s" % (r["no"], r["type"], r["slide"], r["detail"]))
+        return "\n".join(lines)
+    lines = [translate("Result_Structure_Summary", len(results), n_ok, n_gone, n_fail, n_na)]
+    type_keys = {
+        "見出しの繰り返し": "Finding_Type_Repeat",
+        "改行の孤立": "Finding_Type_Orphan",
+        "色の不揃い": "Finding_Type_Color",
+        "長い注釈": "Finding_Type_Footnote",
+    }
+    status_keys = {
+        "適用": "Result_Status_Applied",
+        "解消済み": "Result_Status_Resolved",
+        "未解消": "Result_Status_Failed",
+        "対象外": "Result_Status_Unsupported",
+    }
     for r in results:
-        L.append(
-            "- 番号%d [%s] スライド%d: %s"
-            % (r["no"], r["type"], r["slide"], r["detail"])
-        )
-    return "\n".join(L)
+        lines.append(translate("Result_Structure_Row", r["no"],
+            translate(type_keys.get(r["type"], "Finding_Type_Repeat")),
+            r["slide"], translate(status_keys.get(r["status"], "Result_Status_Unsupported"))))
+    return "\n".join(lines)
 
 
 
@@ -3667,22 +3695,20 @@ def append_gui_exception_log(exc_type, exc_value, exc_tb, log_path=None):
     return path
 
 
-def install_gui_exception_logging(root, messagebox):
+def install_gui_exception_logging(root, messagebox, translate=None):
     """Tk のコールバック、メインスレッド、バックグラウンドの未処理例外を記録する。"""
     def report_exception(exc_type, exc_value, exc_tb):
         try:
             path = append_gui_exception_log(exc_type, exc_value, exc_tb)
-            message = (
-                "予期しないエラーが発生しました。\n"
-                "ログの保存先: %s" % path
+            message = translate("Exception_Message", path) if translate else (
+                "予期しないエラーが発生しました。\nログの保存先: %s" % path
             )
         except Exception as log_error:
-            message = (
-                "予期しないエラーが発生しました。\n"
-                "ログの保存に失敗しました: %s" % log_error
+            message = translate("Exception_Log_Failed", log_error) if translate else (
+                "予期しないエラーが発生しました。\nログの保存に失敗しました: %s" % log_error
             )
         try:
-            messagebox.showerror("ReSlide - エラー", message)
+            messagebox.showerror(translate("Exception_Title") if translate else "ReSlide - エラー", message)
         except Exception:
             pass
 
@@ -3691,9 +3717,9 @@ def install_gui_exception_logging(root, messagebox):
             path = append_gui_exception_log(
                 args.exc_type, args.exc_value, args.exc_traceback
             )
-            message = "予期しないエラーが発生しました。\nログの保存先: %s" % path
+            message = translate("Exception_Message", path) if translate else "予期しないエラーが発生しました。\nログの保存先: %s" % path
         except Exception as log_error:
-            message = "予期しないエラーが発生しました。\nログの保存に失敗しました: %s" % log_error
+            message = translate("Exception_Log_Failed", log_error) if translate else "予期しないエラーが発生しました。\nログの保存に失敗しました: %s" % log_error
         try:
             root.after(
                 0,
@@ -3714,6 +3740,111 @@ def _resource_path(*parts):
     return root.joinpath(*parts)
 
 
+
+def gui_settings_path(system=None, home=None, local_app_data=None):
+    """GUI 設定ファイルの保存先を OS ごとに返す。"""
+    system = sys.platform if system is None else system
+    home = Path.home() if home is None else Path(home)
+    if system == "darwin":
+        base = home / "Library" / "Application Support"
+    elif system.startswith("win"):
+        base = Path(
+            local_app_data
+            or os.environ.get("LOCALAPPDATA")
+            or home / "AppData" / "Local"
+        )
+    else:
+        base = home / ".config"
+    return base / "ReSlide" / "settings.json"
+
+
+def load_gui_language(settings_path=None):
+    """保存済みの言語設定を読む。読み込み失敗時は auto にする。"""
+    path = Path(settings_path) if settings_path is not None else gui_settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        language = data.get("language") if isinstance(data, dict) else None
+        return language if language in ("auto", "ja", "en") else "auto"
+    except Exception:
+        return "auto"
+
+
+def save_gui_language(language, settings_path=None):
+    """既存設定を維持して language だけ更新する。失敗しても GUI は続行する。"""
+    if language not in ("auto", "ja", "en"):
+        return False
+    path = Path(settings_path) if settings_path is not None else gui_settings_path()
+    try:
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return False
+        else:
+            data = {}
+        data["language"] = language
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except Exception:
+        return False
+
+
+def os_display_language():
+    """OS の表示言語を取得する。取得できない場合はロケールへフォールバックする。"""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            return "ja" if lang_id & 0x3FF == 0x11 else "en"
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            result = subprocess.run(
+                ["defaults", "read", "-g", "AppleLanguages"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            first_language = re.search(r'"([A-Za-z_-]+)"', result.stdout)
+            if first_language:
+                return (
+                    "ja"
+                    if first_language.group(1).lower().startswith("ja")
+                    else "en"
+                )
+        except Exception:
+            pass
+    try:
+        import locale
+        return locale.getlocale()[0] or ""
+    except Exception:
+        return ""
+
+
+def resolve_gui_language(language="auto", system_language=None):
+    """auto は OS の表示言語を見て、日本語以外を英語にする。"""
+    if language in ("ja", "en"):
+        return language
+    if system_language is None:
+        system_language = os_display_language()
+    return "ja" if str(system_language).lower().replace("-", "_").startswith("ja") else "en"
+
+
+def load_gui_strings(language):
+    """同梱の言語 JSON を読む。"""
+    filename = "Strings.en.json" if language == "en" else "Strings.ja.json"
+    try:
+        data = json.loads(_resource_path(filename).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def run_gui(src, prs, slides, cfg, resolver):
     """構成の指摘を一覧で見て、選んで修正するウィンドウを開く。
 
@@ -3726,6 +3857,14 @@ def run_gui(src, prs, slides, cfg, resolver):
     """
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
+
+    language_setting = load_gui_language()
+    language = resolve_gui_language(language_setting)
+    strings = load_gui_strings(language)
+
+    def tr(key, *args):
+        value = strings.get(key, key)
+        return value.format(*args) if args else value
 
     # 見た目の基準（色・余白・文字）。部品ごとにばらけないよう、ここで決める。
     BG = "#faf6ec"        # 窓の地
@@ -3747,15 +3886,18 @@ def run_gui(src, prs, slides, cfg, resolver):
         "structure_findings": [],
         "rows": [],
         "check_vars": [],
+        "language_setting": language_setting,
+        "saved_result": None,
+        "result_message": ("Result_NotSaved", ()),
     }
     if slides is not None:
         state["structure_findings"] = judge_structure(
             slides, cfg, prs.slide_width, prs.slide_height
         )
-        state["rows"] = build_structure_rows(state["structure_findings"])
+        state["rows"] = build_structure_rows(state["structure_findings"], language, strings)
 
     root = tk.Tk()
-    install_gui_exception_logging(root, messagebox)
+    install_gui_exception_logging(root, messagebox, tr)
     root.geometry("900x680")
     root.minsize(760, 560)
     root.configure(bg=BG)
@@ -3803,18 +3945,19 @@ def run_gui(src, prs, slides, cfg, resolver):
     def refresh_headings():
         if state["src"] is None:
             root.title("ReSlide")
-            file_label.configure(text="対象ファイル: （未選択）")
-            count_label.configure(text=".pptx ファイルを選んでください。")
+            file_label.configure(text=tr("Window_File_None"))
+            count_label.configure(text=tr("Window_Choose_File"))
         else:
             root.title("ReSlide - %s" % state["src"].name)
-            file_label.configure(text="対象ファイル: %s" % state["src"].name)
-            count_label.configure(
-                text="構成の指摘 %d件。直したいものにチェックを入れてください。"
-                % len(state["rows"])
-            )
+            file_label.configure(text=tr("Window_File", state["src"].name))
+            count_label.configure(text=tr("Window_Count", len(state["rows"])))
 
-    file_label = ttk.Label(root, text="", style="Head.TLabel", anchor="w")
-    file_label.pack(fill="x", padx=16, pady=(14, 2))
+    heading = ttk.Frame(root)
+    heading.pack(fill="x", padx=16, pady=(14, 2))
+    file_label = ttk.Label(heading, text="", style="Head.TLabel", anchor="w")
+    file_label.pack(side="left", fill="x", expand=True)
+    language_button = ttk.Button(heading, text="", command=lambda: cycle_language())
+    language_button.pack(side="right")
     count_label = ttk.Label(root, text="", style="Muted.TLabel", anchor="w")
     count_label.pack(fill="x", padx=16, pady=(0, 10))
 
@@ -3856,12 +3999,12 @@ def run_gui(src, prs, slides, cfg, resolver):
                              capstyle="round")
             zone.create_text(
                 cx, cy + 58,
-                text=".pptx ファイルを開く",
+                text=tr("Window_Empty_Open"),
                 font=(FONT, 12, "bold"), fill=TEXT,
             )
             zone.create_text(
                 cx, cy + 86,
-                text="クリックしてファイルを選んでください",
+                text=tr("Window_Empty_Hint"),
                 font=font_small, fill=MUTED,
             )
 
@@ -3877,7 +4020,7 @@ def run_gui(src, prs, slides, cfg, resolver):
             return
         if not state["rows"]:
             ttk.Label(
-                inner, text="構成の指摘はありません。", style="Panel.TLabel",
+                inner, text=tr("Window_Empty"), style="Panel.TLabel",
                 anchor="w",
             ).pack(fill="x", padx=16, pady=14)
             return
@@ -3888,18 +4031,21 @@ def run_gui(src, prs, slides, cfg, resolver):
             state["check_vars"].append(var)
             frame = ttk.Frame(inner, style="Panel.TFrame")
             frame.pack(fill="x", anchor="w", padx=16, pady=8)
-            label = "番号%d　スライド%d　[%s]　「%s」" % (
-                row["no"],
-                row["slide"],
-                row["type"],
-                row["head"],
+            label = (
+                "No. {0}   Slide {1}   [{2}]   “{3}”".format(
+                    row["no"], row["slide"], row["type"], row["head"]
+                )
+                if language == "en"
+                else "番号%d　スライド%d　[%s]　「%s」" % (
+                    row["no"], row["slide"], row["type"], row["head"]
+                )
             )
             if row["fixable"]:
                 cb = ttk.Checkbutton(frame, text=label, variable=var)
             else:
                 cb = ttk.Checkbutton(
                     frame,
-                    text=label + "（自動修正の対象外）",
+                    text=label + tr("Finding_NotFixable"),
                     variable=var,
                     state="disabled",
                 )
@@ -3916,13 +4062,13 @@ def run_gui(src, prs, slides, cfg, resolver):
     fix_var = tk.BooleanVar(value=True)
     fix_check = ttk.Checkbutton(
         root,
-        text="文字の大きさや配置の自動調整も一緒に行う",
+        text=tr("Window_Fix_Check"),
         variable=fix_var,
         style="Fix.TCheckbutton",
     )
     fix_check.pack(anchor="w", padx=16, pady=(10, 0))
 
-    ttk.Label(root, text="結果", style="Muted.TLabel", anchor="w").pack(
+    ttk.Label(root, text=tr("Window_Result"), style="Muted.TLabel", anchor="w").pack(
         fill="x", padx=16, pady=(10, 3)
     )
     result_text = tk.Text(
@@ -3931,7 +4077,7 @@ def run_gui(src, prs, slides, cfg, resolver):
         padx=10, pady=8,
     )
     result_text.pack(fill="x", padx=16)
-    result_text.insert("1.0", "まだ保存していません。")
+    result_text.insert("1.0", tr("Result_NotSaved"))
     result_text.configure(state="disabled")
 
     def show_result(text):
@@ -3940,6 +4086,11 @@ def run_gui(src, prs, slides, cfg, resolver):
         result_text.insert("1.0", text)
         result_text.configure(state="disabled")
 
+    def show_message(key, *args):
+        state["saved_result"] = None
+        state["result_message"] = (key, args)
+        show_result(tr(key, *args))
+
     def on_apply():
         checked = [
             row["no"]
@@ -3947,7 +4098,7 @@ def run_gui(src, prs, slides, cfg, resolver):
             if var.get()
         ]
         if not checked and not fix_var.get():
-            show_result("修正する指摘が選ばれていません。")
+            show_message("Result_NoSelection")
             return
         changes, results = apply_gui_selection(
             state["prs"],
@@ -3959,24 +4110,15 @@ def run_gui(src, prs, slides, cfg, resolver):
             fix_var.get(),
         )
         out_pptx, out_md = save_gui_result(state["src"], state["prs"], changes, results)
-        show_result(
-            "\n".join(
-                [
-                    "保存しました。",
-                    "保存先: %s" % out_pptx,
-                    "変更一覧: %s" % out_md,
-                    "自動調整の変更: %d件" % len(changes),
-                    structure_results_summary(results),
-                ]
-            )
-        )
+        state["saved_result"] = (out_pptx, out_md, len(changes), results)
+        show_saved_result()
         apply_button.configure(state="disabled")
         fix_check.configure(state="disabled")
 
     def on_open():
         chosen = filedialog.askopenfilename(
-            title="対象の .pptx ファイルを選ぶ",
-            filetypes=[("PowerPoint ファイル", "*.pptx")],
+            title=tr("Dialog_File_Title"),
+            filetypes=[(tr("Dialog_File_Type"), "*.pptx")],
         )
         if not chosen:
             return
@@ -3990,7 +4132,7 @@ def run_gui(src, prs, slides, cfg, resolver):
             )
         except Exception as exc:
             messagebox.showerror(
-                "ファイルを開く", "ファイルを開けませんでした。\n%s" % exc
+                tr("Dialog_Open_Error_Title"), tr("Dialog_Open_Error", exc)
             )
             return
         state["src"] = new_src
@@ -3998,25 +4140,25 @@ def run_gui(src, prs, slides, cfg, resolver):
         state["slides"] = new_slides
         state["resolver"] = new_resolver
         state["structure_findings"] = new_findings
-        state["rows"] = build_structure_rows(new_findings)
+        state["rows"] = build_structure_rows(new_findings, language, strings)
         refresh_headings()
         render_rows()
         apply_button.configure(state="normal")
         fix_check.configure(state="normal")
-        show_result("まだ保存していません。")
+        show_message("Result_NotSaved")
 
     buttons = ttk.Frame(root)
     buttons.pack(fill="x", padx=16, pady=(12, 14))
-    open_button = ttk.Button(buttons, text="ファイルを開く", command=on_open)
+    open_button = ttk.Button(buttons, text=tr("Common_Open"), command=on_open)
     open_button.pack(side="left")
     apply_button = ttk.Button(
         buttons,
-        text="選択した指摘を修正して保存",
+        text=tr("Button_Apply"),
         command=on_apply,
         style="Accent.TButton",
     )
     apply_button.pack(side="left", padx=(8, 0))
-    close_button = ttk.Button(buttons, text="閉じる", command=root.destroy)
+    close_button = ttk.Button(buttons, text=tr("Common_Close"), command=root.destroy)
     close_button.pack(side="right")
 
     refresh_headings()
@@ -4032,74 +4174,74 @@ def run_gui(src, prs, slides, cfg, resolver):
     banner_label = tk.Label(banner, text="", bg="#fdf3d8", fg=TEXT,
                             font=font_base, anchor="w")
     banner_label.pack(side="left", padx=(10, 6), pady=6)
-    download_button = ttk.Button(banner, text="ダウンロード")
+    download_button = ttk.Button(banner, text=tr("Update_Download"))
     download_button.pack(side="left", padx=2, pady=6)
-    ttk.Button(banner, text="後で", command=banner.pack_forget).pack(
-        side="left", padx=2, pady=6
-    )
+    download_button_label = {"key": "Update_Download", "args": ()}
+
+    def set_download_button_label(key, *args):
+        download_button_label["key"] = key
+        download_button_label["args"] = args
+        download_button.configure(text=tr(key, *args))
+    later_button = ttk.Button(banner, text=tr("Update_Later"), command=banner.pack_forget)
+    later_button.pack(side="left", padx=2, pady=6)
 
     def open_saved_folder(folder):
         if hasattr(os, "startfile"):
             os.startfile(str(folder))  # Windows のエクスプローラーで開く
         else:
-            messagebox.showinfo("更新のダウンロード", "保存先: %s" % folder)
+            messagebox.showinfo(tr("Update_Download_Error_Title"), tr("Update_Save_Location", folder))
 
     def on_install_update(saved):
         confirmed = messagebox.askyesno(
-            "今すぐ更新",
-            "ReSlide を終了して更新します。完了すると、新しい ReSlide が起動します。続けますか？",
+            tr("Update_Install_Confirm_Title"),
+            tr("Update_Install_Confirm"),
         )
         if not confirmed:
             return
         try:
             if not start_msi_update_helper(saved):
-                raise RuntimeError("Windows 以外では MSI の自動更新を実行できません")
+                raise RuntimeError(tr("Update_Unsupported_OS"))
         except Exception as exc:
             messagebox.showerror(
-                "更新の開始",
-                "更新を開始できませんでした。ダウンロードした MSI を保存先から実行してください。\n%s"
-                % exc,
+                tr("Update_Start_Error_Title"),
+                tr("Update_Start_Error", exc),
             )
             return
         root.destroy()
 
     def on_download(info):
-        download_button.configure(state="disabled", text="ダウンロード中… 0%")
+        set_download_button_label("Update_Downloading_Percent", 0)
+        download_button.configure(state="disabled")
 
         def on_progress(pct):
             if pct is None:
-                download_button.configure(text="ダウンロード中…")
+                set_download_button_label("Update_Downloading")
             else:
-                download_button.configure(text="ダウンロード中… %d%%" % pct)
+                set_download_button_label("Update_Downloading_Percent", pct)
 
         def on_done(saved):
             if info.get("download_kind") == "msi" and os.name == "nt":
+                set_download_button_label("Update_Install_Now")
                 download_button.configure(
                     state="normal",
-                    text="今すぐ更新",
                     command=lambda: on_install_update(saved),
                 )
-                show_result(
-                    "更新ファイルをダウンロードしました。「今すぐ更新」を押すと、ReSlide を終了して更新します。"
-                )
+                show_message("Update_Download_Saved")
             else:
+                set_download_button_label("Update_Open_Folder")
                 download_button.configure(
                     state="normal",
-                    text="保存先フォルダを開く",
                     command=lambda: open_saved_folder(saved.parent),
                 )
-                show_result(
-                    "更新ファイルを保存しました。保存先フォルダから開いてください: %s"
-                    % saved
-                )
+                show_message("Update_File_Saved", saved)
 
         def on_failed():
+            set_download_button_label("Update_Download")
             download_button.configure(
                 state="normal",
-                text="ダウンロード",
                 command=lambda: on_download(info),
             )
-            messagebox.showerror("更新のダウンロード", "ダウンロードに失敗しました")
+            messagebox.showerror(tr("Update_Download_Error_Title"), tr("Update_Download_Error"))
 
         def work():
             try:
@@ -4118,17 +4260,18 @@ def run_gui(src, prs, slides, cfg, resolver):
         info = update_banner_info(result)
         if info is None:
             return
-        banner_label.configure(text=info["text"])
+        update_state["info"] = info
+        banner_label.configure(text=tr("Update_Banner", info.get("latest_tag", "")))
         if info["download_url"]:
+            set_download_button_label("Update_Download")
             download_button.configure(
                 state="normal",
-                text="ダウンロード",
                 command=lambda: on_download(info),
             )
         else:
+            set_download_button_label("Update_Open_Releases")
             download_button.configure(
                 state="normal",
-                text="Releasesを開く",
                 command=lambda: webbrowser.open(info["releases_url"]),
             )
         if not banner.winfo_ismapped():
@@ -4141,15 +4284,15 @@ def run_gui(src, prs, slides, cfg, resolver):
         elif manual:
             if result["status"] == "up_to_date":
                 messagebox.showinfo(
-                    "更新の確認", "最新です（現在のバージョン v%s）" % __version__
+                    tr("Update_Check_Title"), tr("Update_Up_To_Date", __version__)
                 )
             else:
-                messagebox.showwarning("更新の確認", "確認に失敗しました")
+                messagebox.showwarning(tr("Update_Check_Title"), tr("Update_Check_Failed"))
 
     def start_update_check(manual):
         if update_state["running"]:
             if manual:
-                messagebox.showinfo("更新の確認", "すでに確認中です")
+                messagebox.showinfo(tr("Update_Check_Title"), tr("Update_Check_Running"))
             return
         update_state["running"] = True
 
@@ -4159,10 +4302,74 @@ def run_gui(src, prs, slides, cfg, resolver):
 
         threading.Thread(target=work, daemon=True).start()
 
-    ttk.Button(
-        buttons, text="更新を確認", command=lambda: start_update_check(True)
-    ).pack(side="right", padx=(0, 8))
+    update_check_button = ttk.Button(
+        buttons, text=tr("Update_Check"), command=lambda: start_update_check(True)
+    )
+    update_check_button.pack(side="right", padx=(0, 8))
 
+    def show_saved_result():
+        saved = state.get("saved_result")
+        if not saved:
+            show_result(tr("Result_NotSaved"))
+            return
+        out_pptx, out_md, change_count, results = saved
+        show_result("\n".join([
+            tr("Result_Saved"),
+            tr("Result_SavePath", out_pptx),
+            tr("Result_Changes", out_md),
+            tr("Result_AutoChanges", change_count),
+            structure_results_summary(results, tr),
+        ]))
+
+    def language_button_text():
+        key = {
+            "auto": "Language_Auto",
+            "ja": "Language_Japanese",
+            "en": "Language_English",
+        }[state["language_setting"]]
+        return tr("Common_Language") + ": " + tr(key)
+
+    def refresh_language():
+        nonlocal language, strings
+        language = resolve_gui_language(state["language_setting"])
+        strings = load_gui_strings(language)
+        language_button.configure(text=language_button_text())
+        selected_numbers = {
+            row["no"]
+            for row, var in zip(state["rows"], state["check_vars"])
+            if var.get()
+        }
+        state["rows"] = build_structure_rows(state["structure_findings"], language, strings)
+        refresh_headings()
+        render_rows()
+        for row, var in zip(state["rows"], state["check_vars"]):
+            var.set(row["no"] in selected_numbers)
+        fix_check.configure(text=tr("Window_Fix_Check"))
+        apply_button.configure(text=tr("Button_Apply"))
+        open_button.configure(text=tr("Common_Open"))
+        close_button.configure(text=tr("Common_Close"))
+        update_check_button.configure(text=tr("Update_Check"))
+        later_button.configure(text=tr("Update_Later"))
+        if state.get("saved_result"):
+            show_saved_result()
+        else:
+            key, args = state["result_message"]
+            show_result(tr(key, *args))
+        info = update_state.get("info")
+        if info and banner.winfo_ismapped():
+            banner_label.configure(text=tr("Update_Banner", info.get("latest_tag", "")))
+            set_download_button_label(
+                download_button_label["key"], *download_button_label["args"]
+            )
+
+    def cycle_language():
+        order = ("ja", "en", "auto")
+        current = state["language_setting"]
+        state["language_setting"] = order[(order.index(current) + 1) % len(order)]
+        save_gui_language(state["language_setting"])
+        refresh_language()
+
+    refresh_language()
     if should_auto_check(__version__):
         start_update_check(False)
 
