@@ -4215,9 +4215,9 @@ def run_gui(src, prs, slides, cfg, resolver):
         update_state["info"] = info
         banner_label.configure(text=tr("Update_Banner", info.get("latest_tag", "")))
         if info["download_url"]:
+            set_download_button_label("Update_Download")
             download_button.configure(
                 state="normal",
-                text=tr("Update_Download"),
                 command=lambda: on_download(info),
             )
         else:
