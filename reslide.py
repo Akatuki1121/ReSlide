@@ -4269,9 +4269,9 @@ def run_gui(src, prs, slides, cfg, resolver):
                 command=lambda: on_download(info),
             )
         else:
+            set_download_button_label("Update_Open_Releases")
             download_button.configure(
                 state="normal",
-                text=tr("Update_Open_Releases"),
                 command=lambda: webbrowser.open(info["releases_url"]),
             )
         if not banner.winfo_ismapped():
