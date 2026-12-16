@@ -38,3 +38,23 @@ class UpdateAssetSelectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UpdateAssetLanguageTests(unittest.TestCase):
+    ASSETS = [
+        {"name": "ReSlide-1.6.0.zip", "browser_download_url": "https://example.test/ReSlide-1.6.0.zip"},
+        {"name": "ReSlide-1.6.0-win-x64-ja.msi", "browser_download_url": "https://example.test/ReSlide-1.6.0-win-x64-ja.msi"},
+        {"name": "ReSlide-1.6.0-win-x64-en.msi", "browser_download_url": "https://example.test/ReSlide-1.6.0-win-x64-en.msi"},
+    ]
+
+    def test_msi_matching_display_language_is_picked(self):
+        ja = reslide.pick_release_asset(self.ASSETS, "ja")
+        en = reslide.pick_release_asset(self.ASSETS, "en")
+        self.assertTrue(ja["url"].endswith("-ja.msi"))
+        self.assertTrue(en["url"].endswith("-en.msi"))
+
+    def test_other_language_msi_is_fallback(self):
+        only_ja = [a for a in self.ASSETS if not a["name"].endswith("-en.msi")]
+        picked = reslide.pick_release_asset(only_ja, "en")
+        self.assertEqual(picked["kind"], "msi")
+        self.assertTrue(picked["url"].endswith("-ja.msi"))

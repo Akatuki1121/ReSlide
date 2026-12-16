@@ -3346,22 +3346,30 @@ def should_auto_check(version=None):
     return not is_dev_version(__version__ if version is None else version)
 
 
-def pick_release_asset(assets):
-    """MSI を優先し、無ければ従来の zip を選ぶ。"""
+def pick_release_asset(assets, language=None):
+    """表示言語に合う MSI を優先し、無ければ他言語の MSI、従来の zip の順に選ぶ。"""
     candidates = [
         (a.get("name") or "", a.get("browser_download_url"))
         for a in assets or []
     ]
-    for name, url in candidates:
-        if name.startswith("ReSlide-") and name.endswith(".msi") and url:
-            return {"url": url, "kind": "msi"}
+    msis = [
+        (name, url)
+        for name, url in candidates
+        if name.startswith("ReSlide-") and name.endswith(".msi") and url
+    ]
+    if language in ("ja", "en"):
+        for name, url in msis:
+            if name.endswith("-%s.msi" % language):
+                return {"url": url, "kind": "msi"}
+    if msis:
+        return {"url": msis[0][1], "kind": "msi"}
     for name, url in candidates:
         if name.startswith("ReSlide-") and name.endswith(".zip") and url:
             return {"url": url, "kind": "zip"}
     return None
 
 
-def interpret_update_response(data, current_version):
+def interpret_update_response(data, current_version, language=None):
     """GitHub API の応答（releases/latest の JSON）を、更新確認の結果に直す。
 
     ネットワークには触らない。結果は status（update_available / up_to_date /
@@ -3387,7 +3395,7 @@ def interpret_update_response(data, current_version):
         result["html_url"] = data["html_url"]
     if latest_key > current_key:
         result["status"] = "update_available"
-        asset = pick_release_asset(data.get("assets"))
+        asset = pick_release_asset(data.get("assets"), language)
         if asset:
             result["download_url"] = asset["url"]
             result["download_kind"] = asset["kind"]
@@ -3396,7 +3404,7 @@ def interpret_update_response(data, current_version):
     return result
 
 
-def check_update(current_version=None):
+def check_update(current_version=None, language=None):
     """GitHub の最新リリースを確認し、結果の dict を返す。
 
     失敗しても例外は投げず、status="failed" で返す（オフラインでも
@@ -3423,7 +3431,9 @@ def check_update(current_version=None):
             data = json.loads(res.read().decode("utf-8"))
     except Exception:
         return failed
-    return interpret_update_response(data, current)
+    if language is None:
+        language = resolve_gui_language(load_gui_language())
+    return interpret_update_response(data, current, language)
 
 
 def format_update_check_line(result):
@@ -4297,7 +4307,7 @@ def run_gui(src, prs, slides, cfg, resolver):
         update_state["running"] = True
 
         def work():
-            result = check_update()
+            result = check_update(language=resolve_gui_language(state["language_setting"]))
             root.after(0, on_check_done, result, manual)
 
         threading.Thread(target=work, daemon=True).start()

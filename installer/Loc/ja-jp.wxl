@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="ja-jp" Codepage="932" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="PackageLanguage" Value="1041" />
+  <String Id="PackageCodepage" Value="932" />
+  <String Id="DowngradeErrorMessage" Value="より新しいバージョンのReSlideが既にインストールされています。" />
+</WixLocalization>
