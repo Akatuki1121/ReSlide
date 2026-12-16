@@ -2,7 +2,7 @@
   <Package Name="ReSlide" Manufacturer="Akatuki1121"
            Version="$(var.ProductVersion)"
            UpgradeCode="9c82a4d1-6f37-4b8e-a251-73d0c6e94f12"
-           Language="!(loc.PackageLanguage)" Codepage="65001" Scope="perUser" InstallerVersion="500">
+           Language="!(loc.PackageLanguage)" Codepage="!(loc.PackageCodepage)" Scope="perUser" InstallerVersion="500">
     <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" Schedule="afterInstallExecute" />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="LocalAppDataFolder">
