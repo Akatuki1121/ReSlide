@@ -7,5 +7,12 @@
     <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishDir)</DefineConstants>
     <SuppressIces>ICE38;ICE64</SuppressIces>
     <OutputName>ReSlide</OutputName>
+    <Cultures Condition="'$(Cultures)' == ''">ja-JP;en-US</Cultures>
   </PropertyGroup>
+  <ItemGroup Condition="'$(Cultures)' == '' OR $(Cultures.Contains('ja-JP'))">
+    <WxlFile Include="Loc\ja-jp.wxl" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Cultures)' == '' OR $(Cultures.Contains('en-US'))">
+    <WxlFile Include="Loc\en-us.wxl" />
+  </ItemGroup>
 </Project>

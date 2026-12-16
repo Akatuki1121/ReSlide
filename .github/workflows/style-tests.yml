@@ -15,6 +15,7 @@ on:
       - "見やすさが伝わるアイコン"
       - "スライドらしいアイコン"
       - "UIの英語切り替え"
+      - "MSIの日英分割"
   pull_request:
     branches:
       - main

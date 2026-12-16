@@ -38,11 +38,16 @@ jobs:
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME -replace '^v', ''; $msiVersion = $version }
           else { $version = 'dev'; $msiVersion = '0.0.0' }
-          $msiName = "ReSlide-$version-win-x64-ja.msi"
-          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=$msiVersion -p:PublishDir="$PWD/dist/ReSlide"
-          $built = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Select-Object -First 1
-          if (-not $built) { throw 'WiX output missing' }
-          Copy-Item $built.FullName $msiName
+          # Build and copy each culture before building the next one.
+          # The next WiX build can clean the previous culture's output.
+          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=$msiVersion -p:PublishDir="$PWD/dist/ReSlide" -p:Cultures=ja-JP
+          $builtJa = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Where-Object { $_.FullName -match 'ja-JP' } | Select-Object -First 1
+          if (-not $builtJa) { throw 'WiX ja output missing' }
+          Copy-Item $builtJa.FullName "ReSlide-$version-win-x64-ja.msi"
+          dotnet build installer/ReSlide.Installer.wixproj --configuration Release -p:Platform=x64 -p:ProductVersion=$msiVersion -p:PublishDir="$PWD/dist/ReSlide" -p:Cultures=en-US
+          $builtEn = Get-ChildItem installer/bin -Filter ReSlide.msi -Recurse | Where-Object { $_.FullName -match 'en-US' } | Select-Object -First 1
+          if (-not $builtEn) { throw 'WiX en output missing' }
+          Copy-Item $builtEn.FullName "ReSlide-$version-win-x64-en.msi"
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/ReSlide release/ -Recurse
           Copy-Item ReSlide.bat, 使い方.txt release/
@@ -52,24 +57,27 @@ jobs:
         run: |
           chcp.com 65001 | Out-Null
           [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
-          $msi = (Get-ChildItem . -Filter 'ReSlide-*-win-x64-ja.msi' | Select-Object -First 1).FullName
           $dir = Join-Path $env:LOCALAPPDATA 'Programs/ReSlide'
-          $p = Start-Process msiexec.exe -ArgumentList ('/i "' + $msi + '" /qn /norestart') -Wait -PassThru
-          if ($p.ExitCode -notin @(0,3010)) { throw "Install failed: $($p.ExitCode)" }
-          $exe = Join-Path $dir 'ReSlide.exe'
-          if (-not (Test-Path $exe)) { throw 'ReSlide.exe missing' }
-          & $exe --help
-          if ($LASTEXITCODE -ne 0) { throw 'ReSlide.exe --help failed' }
-          if (-not (Test-Path (Join-Path $dir '_internal/reslide_config.json'))) { throw 'config missing' }
-          $p = Start-Process msiexec.exe -ArgumentList ('/x "' + $msi + '" /qn /norestart') -Wait -PassThru
-          if ($p.ExitCode -notin @(0,3010)) { throw "Uninstall failed: $($p.ExitCode)" }
-          if (Test-Path $dir) { throw 'Install directory remains' }
+          foreach ($lang in @('ja', 'en')) {
+            $msi = (Get-ChildItem . -Filter "ReSlide-*-win-x64-$lang.msi" | Select-Object -First 1).FullName
+            if (-not $msi) { throw "MSI ($lang) missing" }
+            $p = Start-Process msiexec.exe -ArgumentList ('/i "' + $msi + '" /qn /norestart') -Wait -PassThru
+            if ($p.ExitCode -notin @(0,3010)) { throw "Install ($lang) failed: $($p.ExitCode)" }
+            $exe = Join-Path $dir 'ReSlide.exe'
+            if (-not (Test-Path $exe)) { throw 'ReSlide.exe missing' }
+            & $exe --help
+            if ($LASTEXITCODE -ne 0) { throw 'ReSlide.exe --help failed' }
+            if (-not (Test-Path (Join-Path $dir '_internal/reslide_config.json'))) { throw 'config missing' }
+            $p = Start-Process msiexec.exe -ArgumentList ('/x "' + $msi + '" /qn /norestart') -Wait -PassThru
+            if ($p.ExitCode -notin @(0,3010)) { throw "Uninstall ($lang) failed: $($p.ExitCode)" }
+            if (Test-Path $dir) { throw 'Install directory remains' }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: ReSlide-windows
           path: |
             ReSlide-*.zip
-            ReSlide-*-win-x64-ja.msi
+            ReSlide-*-win-x64-*.msi
           if-no-files-found: error
   build-mac:
     runs-on: macos-latest
@@ -143,4 +151,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" dist/*.msi dist/*.zip --repo "$GH_REPO" --title "ReSlide $TAG" --notes "MSIを実行してインストールしてください。インストール後はスタートメニューの「ReSlide」から起動できます。.pptxファイルをショートカットへドラッグ＆ドロップして起動することもできます。更新は新しいMSIを実行すると上書きされます。zipはポータブル用です。exeは無署名です。WindowsのSmartScreenで警告が出た時は、「詳細情報」を選んでから「実行」を押してください。 Mac版は ReSlide-<版>-mac-arm64.zip を展開し、ReSlide.app を開いてください。未署名のため、初回は右クリックから「開く」を選んでください。"
+          gh release create "$TAG" dist/*.msi dist/*.zip --repo "$GH_REPO" --title "ReSlide $TAG" --notes "日本語版は ReSlide-<版>-win-x64-ja.msi、英語版は ReSlide-<版>-win-x64-en.msi を実行してインストールしてください。インストール後はスタートメニューの「ReSlide」から起動できます。.pptxファイルをショートカットへドラッグ＆ドロップして起動することもできます。更新は新しいMSIを実行すると上書きされます。zipはポータブル用です。exeは無署名です。WindowsのSmartScreenで警告が出た時は、「詳細情報」を選んでから「実行」を押してください。 Mac版は ReSlide-<版>-mac-arm64.zip を展開し、ReSlide.app を開いてください。未署名のため、初回は右クリックから「開く」を選んでください。\n\nFor English, run ReSlide-<version>-win-x64-en.msi (Japanese: ReSlide-<version>-win-x64-ja.msi). After installing, launch ReSlide from the Start menu, or drag and drop a .pptx file onto the shortcut. Running a newer MSI upgrades the existing install. The zip is a portable build. The exe is unsigned; if Windows SmartScreen warns, choose More info, then Run anyway. For Mac, extract ReSlide-<version>-mac-arm64.zip and open ReSlide.app. It is unsigned, so right-click and choose Open the first time."
