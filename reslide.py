@@ -3728,12 +3728,12 @@ def run_gui(src, prs, slides, cfg, resolver):
     from tkinter import filedialog, messagebox, ttk
 
     # 見た目の基準（色・余白・文字）。部品ごとにばらけないよう、ここで決める。
-    BG = "#f4f6f9"        # 窓の地
+    BG = "#faf6ec"        # 窓の地
     PANEL = "#ffffff"     # 一覧と結果の面
-    BORDER = "#d3dae3"    # 面の縁
-    TEXT = "#1c2733"      # 本文
-    MUTED = "#5a6577"     # 補足
-    ACCENT = "#2f5d8f"    # 主なボタンの色
+    BORDER = "#e3d9c2"    # 面の縁
+    TEXT = "#2a2416"      # 本文
+    MUTED = "#6f6450"     # 補足
+    ACCENT = "#a97a08"    # 主なボタンの色
     FONT = "Yu Gothic UI" if os.name == "nt" else "Hiragino Sans"
     font_base = (FONT, 10)
     font_small = (FONT, 9)
@@ -3795,8 +3795,8 @@ def run_gui(src, prs, slides, cfg, resolver):
     )
     style.map(
         "Accent.TButton",
-        background=[("active", "#274e78"), ("disabled", "#a9bccd")],
-        foreground=[("disabled", "#eef2f7")],
+        background=[("active", "#8f6606"), ("disabled", "#d8c491")],
+        foreground=[("disabled", "#fdf8ec")],
     )
     style.configure("TScrollbar", background=BG, troughcolor=BG, borderwidth=0)
 
@@ -3847,7 +3847,7 @@ def run_gui(src, prs, slides, cfg, resolver):
             w = max(zone.winfo_width(), 200)
             h = 320
             zone.create_rectangle(
-                2, 2, w - 2, h - 2, outline="#9db4cc", width=2, dash=(8, 6)
+                2, 2, w - 2, h - 2, outline="#d9b45c", width=2, dash=(8, 6)
             )
             cx, cy = w // 2, h // 2 - 28
             zone.create_line(cx - 26, cy, cx + 26, cy, fill=ACCENT, width=6,
@@ -3883,7 +3883,7 @@ def run_gui(src, prs, slides, cfg, resolver):
             return
         for index, row in enumerate(state["rows"]):
             if index:
-                tk.Frame(inner, bg="#e6ebf1", height=1).pack(fill="x", padx=16)
+                tk.Frame(inner, bg="#f0e7d2", height=1).pack(fill="x", padx=16)
             var = tk.BooleanVar(value=False)
             state["check_vars"].append(var)
             frame = ttk.Frame(inner, style="Panel.TFrame")
