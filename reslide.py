@@ -3748,7 +3748,11 @@ def gui_settings_path(system=None, home=None, local_app_data=None):
     if system == "darwin":
         base = home / "Library" / "Application Support"
     elif system.startswith("win"):
-        base = Path(local_app_data or os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+        base = Path(
+            local_app_data
+            or os.environ.get("LOCALAPPDATA")
+            or home / "AppData" / "Local"
+        )
     else:
         base = home / ".config"
     return base / "ReSlide" / "settings.json"
@@ -3771,15 +3775,55 @@ def save_gui_language(language, settings_path=None):
         return False
     path = Path(settings_path) if settings_path is not None else gui_settings_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if not isinstance(data, dict):
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return False
+        else:
             data = {}
         data["language"] = language
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
         return True
     except Exception:
         return False
+
+
+def os_display_language():
+    """OS の表示言語を取得する。取得できない場合はロケールへフォールバックする。"""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            return "ja" if lang_id & 0x3FF == 0x11 else "en"
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            result = subprocess.run(
+                ["defaults", "read", "-g", "AppleLanguages"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            first_language = re.search(r'"([A-Za-z_-]+)"', result.stdout)
+            if first_language:
+                return (
+                    "ja"
+                    if first_language.group(1).lower().startswith("ja")
+                    else "en"
+                )
+        except Exception:
+            pass
+    try:
+        import locale
+        return locale.getlocale()[0] or ""
+    except Exception:
+        return ""
 
 
 def resolve_gui_language(language="auto", system_language=None):
@@ -3787,11 +3831,7 @@ def resolve_gui_language(language="auto", system_language=None):
     if language in ("ja", "en"):
         return language
     if system_language is None:
-        try:
-            import locale
-            system_language = locale.getlocale()[0] or ""
-        except Exception:
-            system_language = ""
+        system_language = os_display_language()
     return "ja" if str(system_language).lower().replace("-", "_").startswith("ja") else "en"
 
 
@@ -3848,6 +3888,7 @@ def run_gui(src, prs, slides, cfg, resolver):
         "check_vars": [],
         "language_setting": language_setting,
         "saved_result": None,
+        "result_message": ("Result_NotSaved", ()),
     }
     if slides is not None:
         state["structure_findings"] = judge_structure(
@@ -4045,6 +4086,11 @@ def run_gui(src, prs, slides, cfg, resolver):
         result_text.insert("1.0", text)
         result_text.configure(state="disabled")
 
+    def show_message(key, *args):
+        state["saved_result"] = None
+        state["result_message"] = (key, args)
+        show_result(tr(key, *args))
+
     def on_apply():
         checked = [
             row["no"]
@@ -4052,7 +4098,7 @@ def run_gui(src, prs, slides, cfg, resolver):
             if var.get()
         ]
         if not checked and not fix_var.get():
-            show_result(tr("Result_NoSelection"))
+            show_message("Result_NoSelection")
             return
         changes, results = apply_gui_selection(
             state["prs"],
@@ -4099,8 +4145,7 @@ def run_gui(src, prs, slides, cfg, resolver):
         render_rows()
         apply_button.configure(state="normal")
         fix_check.configure(state="normal")
-        state["saved_result"] = None
-        show_result(tr("Result_NotSaved"))
+        show_message("Result_NotSaved")
 
     buttons = ttk.Frame(root)
     buttons.pack(fill="x", padx=16, pady=(12, 14))
@@ -4131,6 +4176,12 @@ def run_gui(src, prs, slides, cfg, resolver):
     banner_label.pack(side="left", padx=(10, 6), pady=6)
     download_button = ttk.Button(banner, text=tr("Update_Download"))
     download_button.pack(side="left", padx=2, pady=6)
+    download_button_label = {"key": "Update_Download", "args": ()}
+
+    def set_download_button_label(key, *args):
+        download_button_label["key"] = key
+        download_button_label["args"] = args
+        download_button.configure(text=tr(key, *args))
     later_button = ttk.Button(banner, text=tr("Update_Later"), command=banner.pack_forget)
     later_button.pack(side="left", padx=2, pady=6)
 
@@ -4159,38 +4210,35 @@ def run_gui(src, prs, slides, cfg, resolver):
         root.destroy()
 
     def on_download(info):
-        download_button.configure(state="disabled", text=tr("Update_Downloading_Percent", 0))
+        set_download_button_label("Update_Downloading_Percent", 0)
+        download_button.configure(state="disabled")
 
         def on_progress(pct):
             if pct is None:
-                download_button.configure(text=tr("Update_Downloading"))
+                set_download_button_label("Update_Downloading")
             else:
-                download_button.configure(text=tr("Update_Downloading_Percent", pct))
+                set_download_button_label("Update_Downloading_Percent", pct)
 
         def on_done(saved):
             if info.get("download_kind") == "msi" and os.name == "nt":
+                set_download_button_label("Update_Install_Now")
                 download_button.configure(
                     state="normal",
-                    text=tr("Update_Install_Now"),
                     command=lambda: on_install_update(saved),
                 )
-                show_result(
-                    tr("Update_Download_Saved")
-                )
+                show_message("Update_Download_Saved")
             else:
+                set_download_button_label("Update_Open_Folder")
                 download_button.configure(
                     state="normal",
-                    text=tr("Update_Open_Folder"),
                     command=lambda: open_saved_folder(saved.parent),
                 )
-                show_result(
-                    tr("Update_File_Saved", saved)
-                )
+                show_message("Update_File_Saved", saved)
 
         def on_failed():
+            set_download_button_label("Update_Download")
             download_button.configure(
                 state="normal",
-                text=tr("Update_Download"),
                 command=lambda: on_download(info),
             )
             messagebox.showerror(tr("Update_Download_Error_Title"), tr("Update_Download_Error"))
@@ -4305,11 +4353,14 @@ def run_gui(src, prs, slides, cfg, resolver):
         if state.get("saved_result"):
             show_saved_result()
         else:
-            show_result(tr("Result_NotSaved"))
+            key, args = state["result_message"]
+            show_result(tr(key, *args))
         info = update_state.get("info")
         if info and banner.winfo_ismapped():
             banner_label.configure(text=tr("Update_Banner", info.get("latest_tag", "")))
-            download_button.configure(text=tr("Update_Download"))
+            set_download_button_label(
+                download_button_label["key"], *download_button_label["args"]
+            )
 
     def cycle_language():
         order = ("ja", "en", "auto")
