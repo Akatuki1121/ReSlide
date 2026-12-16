@@ -32,7 +32,7 @@
   "Finding_Type_Color": "Inconsistent fill color",
   "Finding_Type_Footnote": "Long footnote",
   "Finding_Detail_Repeat": "“{0}” appears in {1} elements on this slide ({2}). Consider using a shared heading.",
-  "Finding_Detail_Orphan": "Estimated wrapping leaves only {2} characters (“{1}”) on the final line of a {0}-character paragraph.",
+  "Finding_Detail_Orphan": "Estimated wrapping leaves only {2} character(s) (“{1}”) on the final line of a {0}-character paragraph.",
   "Finding_Detail_Color": "Of {1} items aligned {0}, this is the only one with a different fill ({2} vs. {3}).",
   "Finding_Detail_Footnote": "A {2}-character note near the bottom uses {0:.1f} pt text (below the {1} pt body minimum).",
   "Finding_NotFixable": " (not auto-fixable)",
