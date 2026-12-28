@@ -1,4 +1,5 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="ReSlide" Manufacturer="Akatuki1121"
            Version="$(var.ProductVersion)"
            UpgradeCode="9c82a4d1-6f37-4b8e-a251-73d0c6e94f12"
@@ -40,6 +41,61 @@
         <Exclude Files="$(var.PublishDir)/_internal/reslide_config.json" />
       </Files>
     </ComponentGroup>
+    <!-- ようこそ→進捗→完了の短い流れ。インストール先は固定のため選択画面は無く、
+         ライセンス同意画面も入れない。 -->
+    <!-- WixUI_Minimalは最初の画面がライセンス同意（WelcomeEulaDlg）のため、
+         WelcomeDlgから進捗へ直接進む形に組み替える。 -->
+    <UI Id="ReSlideUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Yu Gothic UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Yu Gothic UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Yu Gothic UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="Minimal" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MaintenanceTypeDlg" />
+      <DialogRef Id="MaintenanceWelcomeDlg" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="VerifyReadyDlg" />
+      <DialogRef Id="WelcomeDlg" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="EndDialog" Value="Return" Condition="1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" Condition="1" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Condition="Installed" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" Condition="1" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" Condition="1" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" Condition="1" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" Condition="1" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+      <InstallUISequence>
+        <Show Dialog="WelcomeDlg" Before="ProgressDlg" Condition="NOT Installed" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+    <WixVariable Id="WixUIBannerBmp" Value="Assets\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="Assets\dialog.bmp" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+
+    <!-- 完了画面の起動チェック（既定オン）。修復・アンインストールでは完了画面に
+         チェック自体が出ず、上書き更新（WIX_UPGRADE_DETECTED）でも起動しない。 -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchAppCheckbox)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchApplication"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]ReSlide.exe&quot; --gui"
+                  Return="asyncNoWait"
+                  Impersonate="yes" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication"
+               Order="1" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+    </UI>
+
     <Feature Id="MainFeature" Title="ReSlide" Level="1">
       <ComponentRef Id="MainExecutable" />
       <ComponentRef Id="UserConfiguration" />

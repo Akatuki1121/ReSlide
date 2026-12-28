@@ -15,4 +15,7 @@
   <ItemGroup Condition="'$(Cultures)' == '' OR $(Cultures.Contains('en-US'))">
     <WxlFile Include="Loc\en-us.wxl" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
 </Project>

@@ -3,4 +3,5 @@
   <String Id="PackageLanguage" Value="1041" />
   <String Id="PackageCodepage" Value="932" />
   <String Id="DowngradeErrorMessage" Value="より新しいバージョンのReSlideが既にインストールされています。" />
+  <String Id="LaunchAppCheckbox" Value="ReSlideを起動する" />
 </WixLocalization>
