@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReSlide — makes existing slides easier to read</title>
+<meta name="description" content="ReSlide reads existing PowerPoint slides and improves readability by adjusting text size and layout. Free.">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<header>
+<img src="../icon.png" alt="">
+<h1>ReSlide</h1>
+<span class="lang"><a href="../">日本語</a> | English</span>
+</header>
+
+<p>ReSlide reads existing PowerPoint slides and improves readability by adjusting text size and layout. It is made for short project presentations, and can add, split or reorder slides when needed. It is free.</p>
+
+<p>
+<a class="btn" href="https://github.com/Akatuki1121/ReSlide/releases/latest">Download</a>
+<a class="btn sub" href="https://github.com/Akatuki1121/ReSlide">GitHub</a>
+</p>
+<p class="note">Windows is the primary platform; the Mac build (Apple Silicon) is best-effort. Input is an existing .pptx file you created.</p>
+
+<h2>Before and after</h2>
+<p>An example of the output. Body text has been increased to 24 pt.</p>
+<p>Before</p>
+<img class="shot" src="../before.png" alt="Slide before ReSlide">
+<p>After</p>
+<img class="shot" src="../after.png" alt="Slide after ReSlide">
+
+<h2>What it does</h2>
+<ul>
+<li>Enlarges small text when there is enough free space</li>
+<li>Fixes overlaps between text and diagrams or lines, and content extending beyond its container</li>
+<li>Aligns nearby elements whose positions are inconsistent</li>
+<li>Splits overcrowded slides and adds pages</li>
+<li>Reorders slides when their sequence does not fit the presentation flow</li>
+<li>Fixable findings can be selected and applied in the window</li>
+</ul>
+<p>The adjusted presentation is saved as a new .pptx file; the original is left untouched. Its criteria are based on the author's past slide-making experience and feedback received on actual presentation materials.</p>
+
+<h2>How to use</h2>
+<ol>
+<li>Download and run <code>ReSlide-&lt;version&gt;-win-x64-en.msi</code> from Releases.</li>
+<li>Launch ReSlide from the Start menu. You can also drag and drop a .pptx file onto its shortcut.</li>
+<li>To update, run the new MSI. It installs over the existing version.</li>
+</ol>
+<p class="note">On Mac, extract <code>ReSlide-&lt;version&gt;-mac-arm64.zip</code> and open ReSlide.app. It is not signed or notarized, so the first time, right-click the app and choose “Open”.</p>
+
+<footer>
+<p>ReSlide — Akatuki1121. Report problems on <a href="https://github.com/Akatuki1121/ReSlide/issues">GitHub Issues</a>. Support the work on <a href="https://ko-fi.com/sousei_1121">Ko-fi</a>.</p>
+</footer>
+</main>
+</body>
+</html>

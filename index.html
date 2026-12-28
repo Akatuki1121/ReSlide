@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReSlide — スライドを見やすく直すツール</title>
+<meta name="description" content="ReSlideは既存のPowerPointスライドを読み取り、文字のサイズや配置を実際に調整して見やすく整える無料ツールです。">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+<img src="icon.png" alt="">
+<h1>ReSlide</h1>
+<span class="lang">日本語 | <a href="en/">English</a></span>
+</header>
+
+<p>既存のPowerPointスライドを読み取り、文字のサイズや配置を実際に調整して見やすく整えるツールです。短い企画発表やプレゼンで映すスライドが対象で、ときにはページの追加や分割、並び替えも行います。無料です。</p>
+
+<p>
+<a class="btn" href="https://github.com/Akatuki1121/ReSlide/releases/latest">ダウンロード</a>
+<a class="btn sub" href="https://github.com/Akatuki1121/ReSlide">GitHub</a>
+</p>
+<p class="note">Windows版が正で、Mac版（Apple Silicon）はベストエフォート配布です。入力は自分で作った既存の .pptx ファイルです。</p>
+
+<h2>使用前後</h2>
+<p>実際の出力の例です。本文が24ptまで大きくなっています。</p>
+<p>改善前</p>
+<img class="shot" src="before.png" alt="改善前のスライド">
+<p>改善後</p>
+<img class="shot" src="after.png" alt="改善後のスライド">
+
+<h2>すること</h2>
+<ul>
+<li>余白が余っているのに小さい文字は、余白の範囲で大きくする</li>
+<li>文字と図や線の重なり、枠からのはみ出しは、配置を動かして解消する</li>
+<li>近くにある要素同士の位置のずれを揃える</li>
+<li>1枚に詰め込みすぎているページは、分割してページを増やす</li>
+<li>流れに合わないページの順番は並び替える</li>
+<li>直せる指摘は、ウィンドウで選んで直せる</li>
+</ul>
+<p>調整した結果は新しい .pptx として返します。元のファイルはそのまま残ります。判定の基準は、作者自身のスライド作りの経験と、実際に発表資料へ受けた指摘をもとに決めています。</p>
+
+<h2>使い方</h2>
+<ol>
+<li>Releasesから <code>ReSlide-〈版〉-win-x64-ja.msi</code> をダウンロードして実行します。</li>
+<li>スタートメニューの「ReSlide」から起動します。.pptx ファイルをショートカットへドラッグ＆ドロップして開くこともできます。</li>
+<li>更新するときは新しいMSIを実行してください。上書き更新されます。</li>
+</ol>
+<p class="note">Mac版は <code>ReSlide-〈版〉-mac-arm64.zip</code> を展開して ReSlide.app を開きます。署名・公証を行っていないため、初回は右クリックして「開く」を選んでください。</p>
+
+<footer>
+<p>ReSlide — Akatuki1121。不具合の報告は<a href="https://github.com/Akatuki1121/ReSlide/issues">GitHub Issues</a>へ。応援は<a href="https://ko-fi.com/sousei_1121">Ko-fi</a>からどうぞ。</p>
+</footer>
+</main>
+</body>
+</html>
