@@ -74,7 +74,7 @@
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" Condition="1" />
       <Property Id="ARPNOMODIFY" Value="1" />
       <InstallUISequence>
-        <Show Dialog="WelcomeDlg" Before="ProgressDlg" Condition="NOT Installed" />
+        <Show Dialog="override WelcomeDlg" Before="ProgressDlg" Condition="NOT Installed" />
       </InstallUISequence>
     </UI>
     <UIRef Id="WixUI_Common" />
